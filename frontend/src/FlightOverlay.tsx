@@ -33,6 +33,7 @@ export function FlightOverlay({
 }: FlightOverlayProps) {
   const [startCity, setStartCity] = useState('Miami')
   const [goalCity, setGoalCity] = useState('Jacksonville')
+  const [modelType, setModelType] = useState('hybrid_ml')
   const [plan, setPlan] = useState<any>(null)
   const [flightResult, setFlightResult] = useState<any>(null)
   const [liveTelemetry, setLiveTelemetry] = useState<any>(null)
@@ -231,6 +232,7 @@ export function FlightOverlay({
     try {
       const params = new URLSearchParams({
         flight_id: plan.flight_id,
+        model_type: modelType,
         mode: weatherMode,
       })
       const res = await fetch(`${API_BASE}/api/flight/run?${params}`)
@@ -327,6 +329,12 @@ export function FlightOverlay({
                 To: {city}
               </option>
             ))}
+          </select>
+
+          <select value={modelType} onChange={(e) => setModelType(e.target.value)}>
+            <option value="baseline">Baseline (No Adaptation)</option>
+            <option value="hybrid_ml">Hybrid ML (RandomForest)</option>
+            <option value="rl_qlearning">RL (Q-Learning)</option>
           </select>
 
           <button
@@ -441,7 +449,7 @@ export function FlightOverlay({
           {liveTelemetry && (
             <div style={{ color: '#93c5fd', marginTop: '4px' }}>
               t=+{liveTelemetry.time_hours}h | Battery: <b>{liveTelemetry.battery_percent}%</b> |
-              Speed: {liveTelemetry.groundspeed_mph} mph
+              Speed: {liveTelemetry.groundspeed_mph} mph | Action: <b>{liveTelemetry.action}</b>
             </div>
           )}
         </div>

@@ -83,6 +83,7 @@ def plan_flight(
 @app.get("/api/flight/run")
 def run_flight(
     flight_id: str,
+    model_type: str = "baseline",
     mode: str = "simulated",
 ):
     provider = _get_weather_provider(mode)
@@ -90,6 +91,7 @@ def run_flight(
         return flight_runner.run_flight(
             flight_id=flight_id,
             weather_provider=provider,
+            model_type=model_type,
         )
     except (KeyError, ValueError, RuntimeError) as error:
         raise HTTPException(status_code=400, detail=str(error))
