@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Quadcopter drone icon">
+  <g fill="none" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M24 27 17 20M40 27 47 20M24 37 17 44M40 37 47 44"/>
+    <circle cx="12" cy="15" r="8"/>
+    <circle cx="52" cy="15" r="8"/>
+    <circle cx="12" cy="49" r="8"/>
+    <circle cx="52" cy="49" r="8"/>
+  </g>
+  <rect x="22" y="24" width="20" height="16" rx="6" fill="white"/>
+  <circle cx="28" cy="32" r="2" fill="#0f172a"/>
+  <circle cx="36" cy="32" r="2" fill="#0f172a"/>
+</svg>

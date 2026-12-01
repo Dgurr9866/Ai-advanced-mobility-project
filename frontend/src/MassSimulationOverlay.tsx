@@ -1,6 +1,7 @@
 
-import { useEffect, useState } from 'react'
-import type * as maplibregl from 'maplibre-gl'
+import { useEffect, useRef, useState } from 'react'
+import * as maplibregl from 'maplibre-gl'
+
 
 // Reuse the same model identifiers as FlightOverlay.tsx.
 const MODELS = {
@@ -51,10 +52,104 @@ export function MassSimulationOverlay({ map }: Props) {
   const [model, setModel] = useState('baseline')
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
+	
+	// Store the animation timer and drone markers
+	const animationRef = useRef<number | null>(null)
+	const droneMarkersRef = useRef<Record<number, maplibregl.Marker>>({})
+	const [isAnimating, setIsAnimating] = useState(false)
+	const [speedMs, setSpeedMs] = useState(180)
+	// Stop the animation timer
+	const stopAnimation = () => {
+		if (animationRef.current !== null) {
+			window.clearInterval(animationRef.current)
+			animationRef.current = null
+		}
 
+		setIsAnimating(false)
+	}
+
+	// Create or update a marker for each drone
+	const updateDroneMarker = (
+		missionNumber: number,
+		coords: [number, number]
+	) => {
+		if (!map) return
+
+
+	// Create a drone sprite using the selected model's color
+	const el = document.createElement('div')
+	el.style.width = '32px'
+	el.style.height = '32px'
+	el.style.backgroundColor = MODEL_COLORS[model]
+	el.style.mask = "url('/sprites/drone.svg') center / contain no-repeat"
+	el.style.webkitMask = "url('/sprites/drone.svg') center / contain no-repeat"
+
+	const marker = new maplibregl.Marker({ element: el })
+
+		if (!droneMarkersRef.current[missionNumber]) {
+
+				marker.setLngLat(coords).addTo(map)
+
+			droneMarkersRef.current[missionNumber] = marker
+		} else {
+			// Move the existing marker to its new position
+			droneMarkersRef.current[missionNumber].setLngLat(coords)
+		}
+	
+		setIsAnimating(false)
+	}
+
+	// Remove all drone markers from the map
+	const clearDroneMarkers = () => {
+		Object.values(droneMarkersRef.current).forEach(marker => marker.remove())
+		droneMarkersRef.current = {}
+	}
+
+	// Animate all 10 drones along their recorded flight paths
+	const animateFleet = () => {
+		stopAnimation()
+		clearDroneMarkers()
+
+		const flights = missions
+			.map(mission => ({
+				number: mission.mission_number,
+				coordinates: mission.models?.[model]?.flown_trail_geojson.geometry.coordinates,
+			}))
+			.filter(flight => flight.coordinates && flight.coordinates.length > 0)
+
+		if (flights.length === 0) return
+
+		let step = 0
+		setIsAnimating(true)
+
+		animationRef.current = window.setInterval(() => {
+			let finished = true
+
+			flights.forEach(flight => {
+				const coordinates = flight.coordinates!
+				const index = Math.min(step, coordinates.length - 1)
+
+				updateDroneMarker(
+					flight.number,
+					coordinates[index] as [number, number]
+				)
+
+				if (step < coordinates.length - 1) finished = false
+			})
+
+			if (finished) stopAnimation()
+
+			step++
+		}, speedMs)
+	}
+	
   // Run the backend simulation ONLY when the button is clicked
   async function runSimulation() {
     if (running) return
+
+		// Stop existing animation and remove old drone markers
+		stopAnimation()
+		clearDroneMarkers()
 
     setRunning(true)
     setError('')
@@ -188,7 +283,12 @@ export function MassSimulationOverlay({ map }: Props) {
         <label>AI Model: </label>
         <select
           value={model}
-          onChange={e => setModel(e.target.value)}
+          onChange={e => {
+						// Stop the previous animation and remove its markers
+						stopAnimation()
+						clearDroneMarkers()
+						setModel(e.target.value)
+				}}
         >
           {Object.entries(MODELS).map(([key, label]) => (
             <option key={key} value={key}>{label}</option>
@@ -200,6 +300,12 @@ export function MassSimulationOverlay({ map }: Props) {
 
       {missions.length > 0 && (
         <>
+					{/* Play or stop the fleet animation */}
+					<button
+						onClick={isAnimating ? stopAnimation : animateFleet}
+					>
+						{isAnimating ? 'Stop Animation' : 'Play Animation'}
+					</button>
           <h4>Fleet Results</h4>
           <p>
             Arrived: {arrived} | Diverted: {diverted} | Crashed: {crashed}
