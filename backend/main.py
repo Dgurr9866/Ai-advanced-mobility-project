@@ -11,8 +11,10 @@ from geo_utils import (
 from citygraph import City
 from global_path_planner import RouteConfig, find_safest_route
 #import the flight runner which handles pre-flight planning and step-by-step drone simulation
+# Import the mass simulation function to run multiple drone missions across all models
 from flight_runner import FlightRunner
 
+from mass_simulation import run_mass_simulation
 import json
 from pathlib import Path
 import time
@@ -29,7 +31,8 @@ app.add_middleware(
         "http://localhost:5173",
     ],
     allow_credentials=False,
-    allow_methods=["GET"],
+    # Allow GET requests for existing APIs and POST requests to start mass simulations
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
@@ -193,7 +196,6 @@ def test_route():
         },
     }
 
-
 #calls the pathfinder in global_path_planner.py to find the safest route between two points in florida
 @app.get("/api/route")
 def get_planned_route(
@@ -217,4 +219,29 @@ def get_planned_route(
             config=config,
         )
     except (ValueError, RuntimeError) as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+# Runs 10 random drone missions across all 7 models when requested by the frontend
+@app.post("/api/flight/mass")
+def run_mass_flights(
+    num_missions: int = 10,
+    seed: int = 42,
+):
+    # Reuse the same Florida cities as the Flight Planner
+    cities = get_major_cities()
+
+    try:
+        # Execute all 7 models for each randomly generated mission
+        results = run_mass_simulation(
+            runner=flight_runner,
+            weather_provider=_get_weather_provider("simulated"),
+            cities=cities,
+            num_missions=num_missions,
+            seed=seed,
+        )
+
+        # Return simulation results to the frontend
+        return {"results": results}
+
+    except (ValueError, RuntimeError, KeyError) as error:
         raise HTTPException(status_code=400, detail=str(error))
