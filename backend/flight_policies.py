@@ -269,7 +269,7 @@ class SpecializedGBPolicy:
                 return "DIVERT_HUB"
             if lookahead["crash_ahead"] or max_danger >= 16.0 or rain > 0.30:
                 return "REROUTE_ASTAR"
-            if proj_battery > 25.0 and battery > 30.0:
+            if headwind >= 10.0 and proj_battery > 20.0: #if proj_battery > 25.0 and battery > 30.0:
                 return "BOOST_SPEED"
             if proj_battery < 15.0:
                 return "CONSERVE_BATTERY"

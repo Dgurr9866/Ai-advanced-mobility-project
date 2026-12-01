@@ -161,9 +161,18 @@ def health():
 @app.get("/api/weather")
 def get_weather_layer(mode: str = "simulated", time_step_hours: float = 0.0):
     provider = _get_weather_provider(mode)
-    return airspace_grid.export_danger_grid_geojson(
+    has_popup = any(s.get("is_popup", False) for s in getattr(provider, "storms", []))
+    cache_key = (mode, round(time_step_hours, 1))
+
+    if not has_popup and cache_key in weather_grid_cache:
+        return weather_grid_cache[cache_key]
+
+    geojson = airspace_grid.export_danger_grid_geojson(
         provider, time_step_hours=time_step_hours
     )
+    if not has_popup:
+        weather_grid_cache[cache_key] = geojson
+    return geojson
 
 
 @app.get("/routes/test")
