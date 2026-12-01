@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from 'react'
 import * as maplibregl from 'maplibre-gl'
 
+import { FlightReportView } from './FlightReportView'
+
 interface FlightOverlayProps {
   map: maplibregl.Map | null
   weatherMode: 'simulated' | 'live'
@@ -56,6 +58,8 @@ export function FlightOverlay({
       })
       .catch(() => {}) // Keep CITY_PRESETS fallback if endpoint isn't ready
   }, [])
+
+  const [showReport, setShowReport] = useState(false)
 
   const [modelType, setModelType] = useState('hybrid_ml')
   const [speedMs, setSpeedMs] = useState(180)
@@ -617,7 +621,33 @@ export function FlightOverlay({
               </div>
             )
           })}
-        </div>
+          <button
+            onClick={() => setShowReport(true)}
+            style={{
+              marginTop: '10px',
+              width: '100%',
+              backgroundColor: '#2563eb',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '5px',
+              padding: '7px 10px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              fontSize: '12px',
+            }}
+          >
+            View AI Decision Report →
+          </button>
+        </div>  
+      )}
+      {showReport && activeResults && (
+        <FlightReportView
+          startCity={startCity}
+          goalCity={goalCity}
+          results={activeResults}
+          modelStyles={MODEL_STYLES}
+          onBack={() => setShowReport(false)}
+        />
       )}
     </>
   )

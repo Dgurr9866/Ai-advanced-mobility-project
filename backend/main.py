@@ -15,6 +15,7 @@ from flight_runner import FlightRunner
 
 import json
 from pathlib import Path
+import time
 
 
 app = FastAPI(title="Florida Drone Safety Simulator")
@@ -46,16 +47,20 @@ airspace_grid = FloridaAirspaceGrid(
 
 simulated_weather = SimulatedFloridaWeather.generate_random_scenario(num_storms=6)
 live_weather = None
+live_weather_fetched_at = 0.0
 
 def _get_weather_provider(mode: str):
-    global live_weather
+    global live_weather, live_weather_fetched_at
     if mode == "live":
-        if live_weather is None:
+        is_stale = (time.time() - live_weather_fetched_at) > 900  # 15 minutes
+        if live_weather is None or is_stale:
+            #simulated_weather = SimulatedFloridaWeather.generate_random_scenario(num_storms=6)
             try:
-                live_weather = LiveFloridaWeather()
+                live_weather = LiveFloridaWeather(grid_spacing_degrees=0.5)
+                live_weather_fetched_at = time.time()
             except Exception as error:
                 print(f"Open-Meteo unavailable ({error}), falling back to simulated weather")
-                return simulated_weather
+                return live_weather or simulated_weather
         return live_weather
     return simulated_weather
 
