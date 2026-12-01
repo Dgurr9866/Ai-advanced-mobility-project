@@ -13,6 +13,7 @@ PROJECT_ROOT = BACKEND_DIR.parent
 DATA_DIR = PROJECT_ROOT / "frontend" / "public" / "data"
 
 FLORIDA_GEOJSON_PATH = DATA_DIR / "florida.geojson"
+FLORIDA_CITIES_GEOJSON_PATH = DATA_DIR / "florida_cities.geojson"
 NO_FLY_ZONES_GEOJSON_PATH = DATA_DIR / "no_fly_zones.geojson"
 
 # --- Shared Geographic Constants ---

@@ -1,13 +1,20 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from weather_providers import SimulatedFloridaWeather, LiveFloridaWeather
 from florida_map_grid import FloridaAirspaceGrid
 from geo_utils import (
     FLORIDA_GEOJSON_PATH,
+    FLORIDA_CITIES_GEOJSON_PATH,
     NO_FLY_ZONES_GEOJSON_PATH,
     haversine_miles,
 )
 from citygraph import City
+from global_path_planner import RouteConfig, find_safest_route
+#import the flight runner which handles pre-flight planning and step-by-step drone simulation
+from flight_runner import FlightRunner
+
+import json
+from pathlib import Path
 
 
 app = FastAPI(title="Florida Drone Safety Simulator")
@@ -40,6 +47,102 @@ airspace_grid = FloridaAirspaceGrid(
 simulated_weather = SimulatedFloridaWeather.generate_random_scenario(num_storms=6)
 live_weather = None
 
+def _get_weather_provider(mode: str):
+    global live_weather
+    if mode == "live":
+        if live_weather is None:
+            try:
+                live_weather = LiveFloridaWeather()
+            except Exception as error:
+                print(f"Open-Meteo unavailable ({error}), falling back to simulated weather")
+                return simulated_weather
+        return live_weather
+    return simulated_weather
+
+flight_runner = FlightRunner(airspace_grid)
+
+#gets cities from the geojson
+@app.get("/api/cities")
+def get_major_cities(min_population: int = 75000):
+    cities_path = FLORIDA_CITIES_GEOJSON_PATH
+    with open(cities_path, "r") as f:
+        data = json.load(f)
+
+    major_cities = {}
+    for feature in data["features"]:
+        props = feature.get("properties", {})
+        geom = feature.get("geometry", {})
+        if geom.get("type") != "Point":
+            continue
+
+        #might need to check its not in a no-fly zone or ocean, but for now just check population/highest x cities
+        pop = props.get("population", 0)
+        name = props.get("name")
+        if name and pop >= min_population:
+            lon, lat = geom["coordinates"][:2]
+            # Only include cities that snap cleanly to valid Florida airspace
+            if airspace_grid.snap_coordinate_to_grid(lon, lat) is not None:
+                major_cities[name] = [lon, lat]
+
+    return dict(sorted(major_cities.items()))
+
+#runs direct flights using a* pathfinding with simulation
+@app.get("/api/flight/plan")
+def plan_flight(
+    start_lon: float = -80.1918,   # Miami
+    start_lat: float = 25.7617,
+    goal_lon: float = -81.6557,    # Jacksonville
+    goal_lat: float = 30.3322,
+    mode: str = "simulated",
+    time_step_hours: float = 0.0,
+    payload_ratio: float = 0.5,
+):
+    provider = _get_weather_provider(mode)
+    try:
+        return flight_runner.plan_flight(
+            weather_provider=provider,
+            start=(start_lon, start_lat),
+            goal=(goal_lon, goal_lat),
+            time_step_hours=time_step_hours,
+            payload_ratio=payload_ratio,
+        )
+    except (ValueError, RuntimeError) as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+@app.get("/api/flight/run_all")
+def run_all_flights(
+    flight_id: str,
+    popup_storm: bool = False,
+    mode: str = "simulated",
+):
+    provider = _get_weather_provider(mode)
+    try:
+        return flight_runner.run_all_models(
+            flight_id=flight_id,
+            weather_provider=provider,
+            popup_storm=popup_storm,
+        )
+    except (KeyError, ValueError, RuntimeError) as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+@app.get("/api/flight/run")
+def run_flight(
+    flight_id: str,
+    model_type: str = "baseline",
+    popup_storm: bool = False,
+    mode: str = "simulated",
+):
+    provider = _get_weather_provider(mode)
+    try:
+        return flight_runner.run_flight(
+            flight_id=flight_id,
+            weather_provider=provider,
+            model_type=model_type,
+            popup_storm=popup_storm,
+        )
+    except (KeyError, ValueError, RuntimeError) as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
 @app.get("/")
 def home():
     return {
@@ -52,20 +155,7 @@ def health():
 
 @app.get("/api/weather")
 def get_weather_layer(mode: str = "simulated", time_step_hours: float = 0.0):
-    global live_weather
-    if mode == "live":
-        if live_weather is None:
-            try:
-                live_weather = LiveFloridaWeather()
-            except Exception as error:
-                print(f"Open-Meteo unavailable ({error}), falling back to simulated weather")
-                return airspace_grid.export_danger_grid_geojson(
-                    simulated_weather, time_step_hours=time_step_hours
-                )
-        provider = live_weather
-    else:
-        provider = simulated_weather
-
+    provider = _get_weather_provider(mode)
     return airspace_grid.export_danger_grid_geojson(
         provider, time_step_hours=time_step_hours
     )
@@ -97,3 +187,29 @@ def test_route():
             "route_type": "test",
         },
     }
+
+
+#calls the pathfinder in global_path_planner.py to find the safest route between two points in florida
+@app.get("/api/route")
+def get_planned_route(
+    start_lon: float = -81.3792,
+    start_lat: float = 28.5383,
+    goal_lon: float = -82.4572,
+    goal_lat: float = 27.9506,
+    mode: str = "simulated",
+    time_step_hours: float = 0.0,
+    danger_weight: float = 1.5,
+):
+    provider = _get_weather_provider(mode)
+    config = RouteConfig(time_step_hours=time_step_hours, danger_weight=danger_weight)
+
+    try:
+        return find_safest_route(
+            airspace_grid=airspace_grid,
+            weather_provider=provider,
+            start=(start_lon, start_lat),
+            goal=(goal_lon, goal_lat),
+            config=config,
+        )
+    except (ValueError, RuntimeError) as error:
+        raise HTTPException(status_code=400, detail=str(error))

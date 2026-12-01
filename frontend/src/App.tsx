@@ -14,18 +14,53 @@ import './App.css'
 // Import the background worker used to process map data.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 
+// FlightOverlay component for rendering flight paths and overlays on the map.
+import { FlightOverlay } from './FlightOverlay'
+
 // Configure MapLibre to use the worker bundled by Vite.
 maplibregl.setWorkerUrl(workerUrl)
 
 function App() {
+  // State variable to track when the map is fully initialized and ready for interaction.
+  const [mapReady, setMapReady] = useState<maplibregl.Map | null>(null)
+
   // Reference to the HTML element that will contain the map.
   const mapContainer = useRef<HTMLDivElement>(null)
+
+  //shared colors for the key and map
+  const DANGER_COLOR_STOPS: Array<[number, string, string]> = [
+    [500, '#701a75', 'Crash Zone (500+)'],
+    [100, '#991b1b', 'Extreme (100)'],
+    [40,  '#ef4444', 'Severe (40)'],
+    [25,  '#f97316', 'High (25)'],
+    [15,  '#eab308', 'Moderate (15)'],
+    [8,   '#84cc16', 'Low Risk (8)'],
+    [0,   '#10b981', 'Optimal (0)'],
+  ]
+
+  // Ascending stops for MapLibre ['interpolate', ...]
+  const ASCENDING_INTERPOLATE_STOPS = [...DANGER_COLOR_STOPS]
+    .reverse()
+    .flatMap(([value, color]) => [value, color]) as [number | string, ...(number | string)[]]
+
+  // Top-to-bottom CSS gradient string derived from DANGER_COLOR_STOPS
+  const LEGEND_GRADIENT = `linear-gradient(to bottom, ${DANGER_COLOR_STOPS.map(
+    ([, color], index) => `${color} ${(index / (DANGER_COLOR_STOPS.length - 1)) * 100}%`
+  ).join(', ')})`
 
   // used for weather
   const mapInstance = useRef<maplibregl.Map | null>(null)
   const latestWeatherRef = useRef<maplibregl.GeoJSONSourceSpecification['data'] | null>(null)
   const [weatherMode, setWeatherMode] = useState<'simulated' | 'live'>('simulated')
   const [timeStepHours, setTimeStepHours] = useState<number>(0)
+
+  // variables for route planning
+  // goal points are temporarily hardcoded for testing purposes
+
+  // const [startPoint, setStartPoint] = useState<[number, number]>([-81.3792, 28.5383]) // Orlando
+  // const [goalPoint, setGoalPoint] = useState<[number, number]>([-82.4572, 27.9506])   // Tampa
+  // const [clickTarget, setClickTarget] = useState<'start' | 'goal'>('goal')
+  // const [routeStats, setRouteStats] = useState<{ distance_miles?: number; max_danger?: number } | null>(null)
 
   // Initialize the map after the component has mounted.
   useEffect(() => {
@@ -56,11 +91,31 @@ function App() {
       ]
     })
 
+    mapInstance.current = map
+    setMapReady(map)
+
     // Add zoom and compass controls.
     map.addControl(new maplibregl.NavigationControl())
     
     // Wait for the map to finish loading.
     map.on('load', () => {
+      // Add a source for the planned route, initially empty.
+      map.addSource('planned-route', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      })
+
+      // Draw the planned route as a black line.
+      map.addLayer({
+        id: 'planned-route-line',
+        type: 'line',
+        source: 'planned-route',
+        paint: {
+          'line-color': '#111827',
+          'line-width': 4,
+        },
+      })
+
       //add weather grid 
       map.addSource('weather-grid', {
         type: 'geojson',
@@ -76,59 +131,49 @@ function App() {
         source: 'weather-grid',
         paint: {
           'fill-color': [
-            'case',
-            ['>=', ['get', 'danger_value'], 500],
-            '#a21caf', // Deep Magenta: Severe Storm Crash Zone
-            ['>', ['get', 'danger_value'], 40],
-            '#dc2626', // Crimson Red: Extreme Risk
-            ['>', ['get', 'danger_value'], 28],
-            '#ea580c', // Dark Orange: High Risk
-            ['>', ['get', 'danger_value'], 20],
-            '#f59e0b', // Amber: Elevated Risk / Near NFZ Border
-            ['>', ['get', 'danger_value'], 14],
-            '#eab308', // Yellow: Moderate Breeze / Light Rain
-            ['>', ['get', 'danger_value'], 9],
-            '#22c55e', // Emerald Green: Low Risk
-            ['>', ['get', 'danger_value'], 5],
-            '#06b6d4', // Cyan: Gentle Breeze
-            '#3b82f6', // Soft Blue: Calm / Optimal Airspace
+            'interpolate',
+            ['linear'],
+            ['get', 'danger_value'],
+            ...ASCENDING_INTERPOLATE_STOPS,
           ],
           'fill-opacity': 0.45,
           'fill-antialias': false,
         },
       })
       
-      fetch('http://localhost:8000/routes/test')
-      .then(response => {
-        if (!response.ok) {
-          throw new Error('Failed to fetch route')
-        }
-        return response.json()
-      })
-      .then(route => {
+      //was testing for drawing the test route
 
-        // Add the route data to MapLibre
-        map.addSource('test-route', {
-          type: 'geojson',
-          data: route
-        })
+      // fetch('http://localhost:8000/routes/test')
+      // .then(response => {
+      //   if (!response.ok) {
+      //     throw new Error('Failed to fetch route')
+      //   }
+      //   return response.json()
+      // })
+      // .then(route => {
 
-        // Draw the route as a red line
-        map.addLayer({
-          id: 'test-route-line',
-          type: 'line',
-          source: 'test-route',
-          paint: {
-            'line-color': '#FF0000',
-            'line-width': 4
-          }
-        })
+      //   // Add the route data to MapLibre
+      // map.addSource('test-route', {
+      //   type: 'geojson',
+      //   data: route
+      // })
 
-        console.log('Drone route loaded:', route)
-      })
-      .catch(error => {
-        console.error('Error loading drone route:', error)
-      })
+      // // Draw the route as a red line
+      // map.addLayer({
+      //   id: 'test-route-line',
+      //   type: 'line',
+      //   source: 'test-route',
+      //   paint: {
+      //     'line-color': '#FF0000',
+      //     'line-width': 4
+      //   }
+      // })
+
+      //   console.log('Drone route loaded:', route)
+      // })
+      // .catch(error => {
+      //   console.error('Error loading drone route:', error)
+      // })
 
       // Register Florida's geographical boundary data.
       map.addSource('florida', {
@@ -148,6 +193,11 @@ function App() {
       })
 
       mapInstance.current = map
+
+      return () => {
+        setMapReady(null)
+        map.remove()
+      }
     })
 
     // Destroy the map when the component unmounts
@@ -161,37 +211,80 @@ function App() {
 
   // contacts the weather api to update the map
   useEffect(() => {
-    const controller = new AbortController()
+    let isCancelled = false
 
     fetch(
-      `http://localhost:8000/api/weather?mode=${weatherMode}&time_step_hours=${timeStepHours}`,
-      { signal: controller.signal }
+      `http://localhost:8000/api/weather?mode=${weatherMode}&time_step_hours=${timeStepHours}`
     )
-      .then((response) => response.json())
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(`Weather API error: ${response.status}`)
+        }
+        return response.json()
+      })
       .then((weatherGeoJson) => {
-        const source = mapInstance.current?.getSource('weather-grid') as
+        if (isCancelled) return
+
+        latestWeatherRef.current = weatherGeoJson
+
+        const map = mapInstance.current
+        if (!map) return
+
+        const source = map.getSource('weather-grid') as
           | maplibregl.GeoJSONSource
           | undefined
+
         if (source) {
           source.setData(weatherGeoJson)
         }
       })
       .catch((error) => {
-        if ((error as Error).name !== 'AbortError') {
+        if (!isCancelled) {
           console.error('Failed to fetch weather layer:', error)
         }
-      }).then((weatherGeoJson) => {
-      latestWeatherRef.current = weatherGeoJson
-      const source = mapInstance.current?.getSource('weather-grid') as
-        | maplibregl.GeoJSONSource
-        | undefined
-      if (source) {
-        source.setData(weatherGeoJson)
-      }
-    })
+      })
 
-    return () => controller.abort()
+    return () => {
+      isCancelled = true
+    }
   }, [weatherMode, timeStepHours])
+
+  // handles the route planning api call and updates the map with the new route
+  
+  // useEffect(() => {
+  //   const controller = new AbortController()
+  //   const params = new URLSearchParams({
+  //     start_lon: String(startPoint[0]),
+  //     start_lat: String(startPoint[1]),
+  //     goal_lon: String(goalPoint[0]),
+  //     goal_lat: String(goalPoint[1]),
+  //     mode: weatherMode,
+  //     time_step_hours: String(timeStepHours),
+  //   })
+
+  //   fetch(`http://localhost:8000/api/route?${params.toString()}`, {
+  //     signal: controller.signal,
+  //   })
+  //     .then((res) => res.json())
+  //     .then((routeFeature) => {
+  //       if (routeFeature?.geometry) {
+  //         setRouteStats(routeFeature.properties)
+  //         const source = mapInstance.current?.getSource('planned-route') as
+  //           | maplibregl.GeoJSONSource
+  //           | undefined
+  //         if (source) {
+  //           source.setData(routeFeature)
+  //         }
+  //       }
+  //     })
+  //     .catch((err) => {
+  //       if ((err as Error).name !== 'AbortError') {
+  //         console.error('Route error:', err)
+  //       }
+  //     })
+
+  //   return () => controller.abort()
+  // }, [startPoint, goalPoint, weatherMode, timeStepHours])
 
   // Render the HTML container for the map.
   // extra stuff for weather
@@ -227,7 +320,71 @@ function App() {
         </label>
       </div>
 
-      <div ref={mapContainer} className="map" style={{ flex: 1 }} />
+
+        {/*renders the map and legend*/}
+        <div style={{ position: 'relative', flex: 1, minHeight: 0, width: '100%' }}>
+        <div
+          ref={mapContainer}
+          style={{ position: 'absolute', inset: 0 }}
+        />
+
+        {/*show minimal overlay*/}
+        <FlightOverlay
+          map={mapReady}
+          weatherMode={weatherMode}
+          timeStepHours={timeStepHours}
+          onTimeChange={setTimeStepHours}   // <-- ADD THIS LINE
+        />
+
+        {/* Vertical Side Legend */}
+        <div
+          style={{
+            position: 'absolute',
+            bottom: '28px',
+            right: '16px',
+            backgroundColor: 'rgba(15, 23, 42, 0.9)',
+            backdropFilter: 'blur(6px)',
+            color: '#f8fafc',
+            padding: '12px 14px',
+            borderRadius: '8px',
+            boxShadow: '0 4px 14px rgba(0, 0, 0, 0.3)',
+            fontSize: '12px',
+            zIndex: 10,
+          }}
+        >
+          <div style={{ fontWeight: 600, marginBottom: '10px', fontSize: '13px' }}>
+            Airspace Danger
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'stretch', gap: '10px' }}>
+            {/* Vertical Continuous Gradient Bar */}
+            <div
+              style={{
+                width: '12px',
+                borderRadius: '4px',
+                background: LEGEND_GRADIENT,
+              }}
+            />
+
+            {/* Name & Value Labels */}
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: '8px',
+              }}
+            >
+              {DANGER_COLOR_STOPS.map(([value, , label]) => (
+                <span key={value} style={{ lineHeight: 1 }}>
+                  {label}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+      
     </div>
   )
 }
