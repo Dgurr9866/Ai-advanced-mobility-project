@@ -6,7 +6,7 @@ from florida_map_grid import FloridaAirspaceGrid
 from geo_utils import distance_and_bearing_miles, haversine_miles
 
 try:
-    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
     HAS_SKLEARN = True
 except ImportError:
     HAS_SKLEARN = False
@@ -230,3 +230,122 @@ class RLQLearningPolicy:
         if state in self.q_table:
             return ACTIONS[int(np.argmax(self.q_table[state]))]
         return physics_fallback_policy(feats, lookahead)
+
+
+ProfileType = Literal["safe_eco", "safe_fast", "eco_fast"]
+
+#creates 3 models that maximze different trade offs between safety, speed, and battery efficiency
+class SpecializedGBPolicy:
+    """
+    GradientBoostingClassifier trained for one of 3 pairwise trade-offs:
+    - 'safe_eco':  Safety + Battery (slowest, lowest danger, highest battery)
+    - 'safe_fast': Safety + Speed   (fast, lowest danger, higher battery burn)
+    - 'eco_fast':  Battery + Speed  (fast & efficient, cuts close to storms)
+    """
+
+    def __init__(self, profile: ProfileType):
+        self.profile = profile
+        self.lookahead_steps = 4 if profile == "eco_fast" else 10
+        self.model = None
+        if HAS_SKLEARN:
+            self._train()
+
+    def _teacher_action(self, features: list[float], lookahead: dict) -> ActionType:
+        battery, _, _, _, _, headwind, rain = features
+        proj_battery = lookahead["proj_battery"]
+        max_danger = lookahead["max_danger"]
+
+        if self.profile == "safe_eco":
+            if proj_battery < 10.0 or battery < 15.0:
+                return "DIVERT_HUB"
+            if lookahead["crash_ahead"] or max_danger >= 16.0 or rain > 0.30:
+                return "REROUTE_ASTAR"
+            if headwind < 14.0:
+                return "CONSERVE_BATTERY"
+            return "CONTINUE"
+
+        if self.profile == "safe_fast":
+            if proj_battery < 8.0 or battery < 14.0:
+                return "DIVERT_HUB"
+            if lookahead["crash_ahead"] or max_danger >= 16.0 or rain > 0.30:
+                return "REROUTE_ASTAR"
+            if proj_battery > 25.0 and battery > 30.0:
+                return "BOOST_SPEED"
+            if proj_battery < 15.0:
+                return "CONSERVE_BATTERY"
+            return "CONTINUE"
+
+        # 'eco_fast' (Battery + Speed, higher risk tolerance)
+        if proj_battery < 7.0 or battery < 12.0:
+            return "DIVERT_HUB"
+        if lookahead["crash_ahead"] or max_danger >= 45.0 or rain > 0.75:
+            return "REROUTE_ASTAR"
+        if headwind >= 10.0 and proj_battery > 20.0:
+            return "BOOST_SPEED"
+        if headwind <= -5.0 or proj_battery < 22.0:
+            return "CONSERVE_BATTERY"
+        return "CONTINUE"
+
+    def _train(self, samples: int = 1500) -> None:
+        seed = {"safe_eco": 101, "safe_fast": 102, "eco_fast": 103}[self.profile]
+        rng = np.random.default_rng(seed)
+        X, y = [], []
+
+        for _ in range(samples):
+            battery = float(rng.uniform(10.0, 100.0))
+            payload = float(rng.uniform(0.0, 1.0))
+            dist_mi = float(rng.uniform(5.0, 350.0))
+            bearing = float(rng.uniform(0.0, 360.0))
+            wind = float(rng.uniform(2.0, 42.0))
+            headwind = float(rng.uniform(-wind, wind))
+            rain = float(max(0.0, rng.normal(0.15, 0.35)))
+
+            max_danger = float(wind * 0.5 + rain * 30.0 + rng.uniform(0.0, 15.0))
+            crash_ahead = bool(wind > 38.0 or rain > 0.95)
+            proj_battery = battery - dist_mi * 0.18 * (1.0 + 0.35 * payload)
+
+            feats = [battery, payload, dist_mi, bearing, wind, headwind, rain]
+            lookahead = {
+                "max_danger": max_danger,
+                "proj_battery": proj_battery,
+                "crash_ahead": crash_ahead,
+            }
+            action = self._teacher_action(feats, lookahead)
+
+            X.append(feats + [max_danger, proj_battery, float(crash_ahead)])
+            y.append(ACTIONS.index(action))
+
+        self.model = GradientBoostingClassifier(
+            n_estimators=70, max_depth=4, learning_rate=0.1, random_state=seed
+        )
+        self.model.fit(np.array(X), np.array(y))
+
+    def decide(
+        self,
+        drone: Drone,
+        remaining_waypoints: list[list[float]],
+        grid: FloridaAirspaceGrid,
+        weather_provider,
+    ) -> ActionType:
+        target = remaining_waypoints[0]
+        feats = drone.get_ml_features(target[0], target[1], weather_provider)
+        lookahead = evaluate_lookahead(
+            drone,
+            remaining_waypoints,
+            grid,
+            weather_provider,
+            lookahead_steps=self.lookahead_steps,
+        )
+
+        # Keep hard safety overrides for imminent crashes or critical battery
+        teacher = self._teacher_action(feats, lookahead)
+        if teacher in ("DIVERT_HUB", "REROUTE_ASTAR"):
+            return teacher
+
+        if self.model is not None:
+            row = np.array([
+                feats + [lookahead["max_danger"], lookahead["proj_battery"], float(lookahead["crash_ahead"])]
+            ])
+            return ACTIONS[int(self.model.predict(row)[0])]
+
+        return teacher

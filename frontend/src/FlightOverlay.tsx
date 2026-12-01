@@ -25,6 +25,9 @@ const MODEL_STYLES: Record<string, { label: string; color: string }> = {
   physics_fallback: { label: 'Physics', color: '#10b981' },
   hybrid_ml: { label: 'Hybrid ML', color: '#2563eb' },
   rl_qlearning: { label: 'RL Q-Learn', color: '#f59e0b' },
+  safe_eco: { label: 'Safe+Bat', color: '#a855f7' },
+  safe_fast: { label: 'Safe+Spd', color: '#06b6d4' },
+  eco_fast: { label: 'Bat+Spd', color: '#ec4899' },
 }
 
 const ALL_MODELS = Object.keys(MODEL_STYLES)
@@ -414,6 +417,9 @@ export function FlightOverlay({
             <option value="physics_fallback">Base + Physics Backup</option>
             <option value="hybrid_ml">Hybrid ML (RandomForest)</option>
             <option value="rl_qlearning">RL (Q-Learning)</option>
+            <option value="safe_eco">Safe + Battery (GB)</option>
+            <option value="safe_fast">Safe + Speed (GB)</option>
+            <option value="eco_fast">Battery + Speed (GB)</option>
           </select>
 
           <button
@@ -518,7 +524,7 @@ export function FlightOverlay({
                 cursor: 'pointer',
               }}
             >
-              Race All 4
+              Race All
             </button>
 
             <button
@@ -592,6 +598,7 @@ export function FlightOverlay({
                     <span>{t?.action || 'IN_FLIGHT'}</span>
                   )}{' '}
                   | Bat: <b>{t ? `${t.battery_percent}%` : `${droneData.battery_percent}%`}</b> |{' '}
+                  Max Dng: <b>{t ? t.max_danger : droneData.max_danger_encountered}</b> |{' '}
                   t=+{t ? t.time_hours : droneData.sim_time_hours}h
                 </span>
               </div>

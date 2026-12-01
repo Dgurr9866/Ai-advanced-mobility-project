@@ -5,7 +5,13 @@ from florida_map_grid import FloridaAirspaceGrid
 from global_path_planner import RouteConfig, find_safest_route
 
 # Add at top of backend/flight_runner.py
-from flight_policies import HybridMLPolicy, PhysicsFallbackPolicy, RLQLearningPolicy, find_nearest_hub
+from flight_policies import (
+    HybridMLPolicy,
+    PhysicsFallbackPolicy,
+    RLQLearningPolicy,
+    SpecializedGBPolicy,
+    find_nearest_hub,
+)
 
 
 CoordPair = tuple[float, float]
@@ -21,6 +27,9 @@ class FlightRunner:
             "physics_fallback": PhysicsFallbackPolicy(),
             "hybrid_ml": HybridMLPolicy(),
             "rl_qlearning": RLQLearningPolicy(),
+            "safe_eco": SpecializedGBPolicy("safe_eco"),
+            "safe_fast": SpecializedGBPolicy("safe_fast"),
+            "eco_fast": SpecializedGBPolicy("eco_fast"),
         }
 
     #plans flight accounting for battery usage and weather conditions, returns a flight plan with a unique flight id
@@ -81,7 +90,15 @@ class FlightRunner:
         popup_storm: bool = False,
     ) -> dict:
         """Runs Baseline, Physics Backup, Hybrid ML, and RL Q-Learning on the same flight."""
-        model_names = ("baseline", "physics_fallback", "hybrid_ml", "rl_qlearning")
+        model_names = (
+            "baseline",
+            "physics_fallback",
+            "hybrid_ml",
+            "rl_qlearning",
+            "safe_eco",
+            "safe_fast",
+            "eco_fast",
+        )
         results = {}
         for name in model_names:
             sim = self.run_flight(
@@ -152,6 +169,7 @@ class FlightRunner:
 
             if action == "REROUTE_ASTAR" and reroute_cooldown == 0:
                 try:
+                    reroute_weights = {"safe_eco": 3.2, "safe_fast": 3.2, "eco_fast": 0.8}
                     new_route = find_safest_route(
                         self.grid,
                         weather_provider,
@@ -160,7 +178,7 @@ class FlightRunner:
                         config=RouteConfig(
                             time_step_hours=drone.sim_time_hours,
                             payload_ratio=drone.payload_ratio,
-                            danger_weight=2.0,
+                            danger_weight=reroute_weights.get(model_type, 2.0),
                         ),
                     )
                     waypoints = new_route["geometry"]["coordinates"]
@@ -188,10 +206,24 @@ class FlightRunner:
                 except RuntimeError:
                     action = "CONSERVE_BATTERY"
 
+            curr_idx = self.grid.snap_coordinate_to_grid(drone.longitude, drone.latitude)
+            cell_danger = (
+                self.grid.calculate_cell_danger(
+                    curr_idx, weather_provider, drone.sim_time_hours, None, drone.payload_ratio
+                )
+                if curr_idx is not None
+                else 0.0
+            )
+
             speed_mult = 0.80 if action == "CONSERVE_BATTERY" else (1.25 if action == "BOOST_SPEED" else 1.0)
             target_lon, target_lat = waypoints[waypoint_idx]
             reached = drone.step_towards(
-                target_lon, target_lat, weather_provider, speed_multiplier=speed_mult, action_label=action
+                target_lon,
+                target_lat,
+                weather_provider,
+                speed_multiplier=speed_mult,
+                action_label=action,
+                cell_danger=cell_danger,
             )
             if reached:
                 waypoint_idx += 1

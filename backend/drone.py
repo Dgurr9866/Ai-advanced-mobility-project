@@ -16,6 +16,7 @@ class Drone:
     sim_time_hours: float = 0.0
     status: DroneStatus = "IDLE"
     status_reason: str = ""
+    max_danger_encountered: float = 0.0
     flown_trail: list[list[float]] = field(default_factory=list)
     telemetry_log: list[dict] = field(default_factory=list)
 
@@ -79,6 +80,7 @@ class Drone:
         speed_multiplier: float = 1.0,
         step_minutes: float = 3.0,
         action_label: str = "CONTINUE",
+        cell_danger: float = 0.0,         # <-- ADD THIS
     ) -> bool:
         """
         Advances the drone by one time step toward (target_lon, target_lat).
@@ -132,6 +134,8 @@ class Drone:
         self.battery_percent = max(0.0, self.battery_percent - burn)
         self.sim_time_hours += actual_dt_hours
 
+        self.max_danger_encountered = max(self.max_danger_encountered, cell_danger)
+
         self.flown_trail.append([round(self.longitude, 5), round(self.latitude, 5)])
         self.telemetry_log.append({
             "time_hours": round(self.sim_time_hours, 2),
@@ -139,6 +143,8 @@ class Drone:
             "groundspeed_mph": round(groundspeed, 1),
             "wind_speed_mph": round(wind_speed, 1),
             "headwind_mph": round(headwind, 1),
+            "danger": round(cell_danger, 1),
+            "max_danger": round(self.max_danger_encountered, 1),
             "action": action_label,
         })
 
@@ -157,6 +163,7 @@ class Drone:
             "sim_time_hours": round(self.sim_time_hours, 2),
             "status": self.status,
             "status_reason": self.status_reason,
+            "max_danger_encountered": round(self.max_danger_encountered, 1),
             "flown_trail_geojson": {
                 "type": "Feature",
                 "geometry": {
