@@ -4,6 +4,7 @@ from weather_providers import SimulatedFloridaWeather, LiveFloridaWeather
 from florida_map_grid import FloridaAirspaceGrid
 from geo_utils import (
     FLORIDA_GEOJSON_PATH,
+    FLORIDA_CITIES_GEOJSON_PATH,
     NO_FLY_ZONES_GEOJSON_PATH,
     haversine_miles,
 )
@@ -11,6 +12,9 @@ from citygraph import City
 from global_path_planner import RouteConfig, find_safest_route
 #import the flight runner which handles pre-flight planning and step-by-step drone simulation
 from flight_runner import FlightRunner
+
+import json
+from pathlib import Path
 
 
 app = FastAPI(title="Florida Drone Safety Simulator")
@@ -56,6 +60,31 @@ def _get_weather_provider(mode: str):
     return simulated_weather
 
 flight_runner = FlightRunner(airspace_grid)
+
+#gets cities from the geojson
+@app.get("/api/cities")
+def get_major_cities(min_population: int = 75000):
+    cities_path = FLORIDA_CITIES_GEOJSON_PATH
+    with open(cities_path, "r") as f:
+        data = json.load(f)
+
+    major_cities = {}
+    for feature in data["features"]:
+        props = feature.get("properties", {})
+        geom = feature.get("geometry", {})
+        if geom.get("type") != "Point":
+            continue
+
+        #might need to check its not in a no-fly zone or ocean, but for now just check population/highest x cities
+        pop = props.get("population", 0)
+        name = props.get("name")
+        if name and pop >= min_population:
+            lon, lat = geom["coordinates"][:2]
+            # Only include cities that snap cleanly to valid Florida airspace
+            if airspace_grid.snap_coordinate_to_grid(lon, lat) is not None:
+                major_cities[name] = [lon, lat]
+
+    return dict(sorted(major_cities.items()))
 
 #runs direct flights using a* pathfinding with simulation
 @app.get("/api/flight/plan")

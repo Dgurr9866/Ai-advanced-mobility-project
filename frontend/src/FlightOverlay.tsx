@@ -44,6 +44,19 @@ export function FlightOverlay({
 }: FlightOverlayProps) {
   const [startCity, setStartCity] = useState('Miami')
   const [goalCity, setGoalCity] = useState('Jacksonville')
+  const [cities, setCities] = useState<Record<string, [number, number]>>(CITY_PRESETS)
+
+  useEffect(() => {
+    fetch(`${API_BASE}/api/cities?min_population=75000`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && Object.keys(data).length > 0) {
+          setCities(data)
+        }
+      })
+      .catch(() => {}) // Keep CITY_PRESETS fallback if endpoint isn't ready
+  }, [])
+
   const [modelType, setModelType] = useState('hybrid_ml')
   const [speedMs, setSpeedMs] = useState(180)
   const [popupStorm, setPopupStorm] = useState(true)
@@ -230,8 +243,8 @@ export function FlightOverlay({
     clearAllTrails()
     clearAllDroneMarkers()
 
-    const [startLon, startLat] = CITY_PRESETS[startCity]
-    const [goalLon, goalLat] = CITY_PRESETS[goalCity]
+    const [startLon, startLat] = cities[startCity]
+    const [goalLon, goalLat] = cities[goalCity]
 
     try {
       const params = new URLSearchParams({
@@ -397,7 +410,7 @@ export function FlightOverlay({
 
         <div style={{ display: 'flex', gap: '6px' }}>
           <select value={startCity} onChange={(e) => setStartCity(e.target.value)}>
-            {Object.keys(CITY_PRESETS).map((city) => (
+            {Object.keys(cities).map((city) => (
               <option key={city} value={city}>
                 From: {city}
               </option>
@@ -405,7 +418,7 @@ export function FlightOverlay({
           </select>
 
           <select value={goalCity} onChange={(e) => setGoalCity(e.target.value)}>
-            {Object.keys(CITY_PRESETS).map((city) => (
+            {Object.keys(cities).map((city) => (
               <option key={city} value={city}>
                 To: {city}
               </option>
