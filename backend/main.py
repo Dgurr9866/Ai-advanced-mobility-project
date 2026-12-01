@@ -80,10 +80,27 @@ def plan_flight(
     except (ValueError, RuntimeError) as error:
         raise HTTPException(status_code=400, detail=str(error))
 
+@app.get("/api/flight/run_all")
+def run_all_flights(
+    flight_id: str,
+    popup_storm: bool = False,
+    mode: str = "simulated",
+):
+    provider = _get_weather_provider(mode)
+    try:
+        return flight_runner.run_all_models(
+            flight_id=flight_id,
+            weather_provider=provider,
+            popup_storm=popup_storm,
+        )
+    except (KeyError, ValueError, RuntimeError) as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
 @app.get("/api/flight/run")
 def run_flight(
     flight_id: str,
     model_type: str = "baseline",
+    popup_storm: bool = False,
     mode: str = "simulated",
 ):
     provider = _get_weather_provider(mode)
@@ -92,6 +109,7 @@ def run_flight(
             flight_id=flight_id,
             weather_provider=provider,
             model_type=model_type,
+            popup_storm=popup_storm,
         )
     except (KeyError, ValueError, RuntimeError) as error:
         raise HTTPException(status_code=400, detail=str(error))

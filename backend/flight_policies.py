@@ -105,6 +105,18 @@ def physics_fallback_policy(features: list[float], lookahead: dict) -> ActionTyp
     return "CONTINUE"
 
 
+class PhysicsFallbackPolicy:
+    """Model 0.5: Pure deterministic physics & safety rules (no ML/RL)."""
+
+    def decide(
+        self, drone: Drone, remaining_waypoints: list[list[float]], grid: FloridaAirspaceGrid, weather_provider
+    ) -> ActionType:
+        target = remaining_waypoints[0]
+        feats = drone.get_ml_features(target[0], target[1], weather_provider)
+        lookahead = evaluate_lookahead(drone, remaining_waypoints, grid, weather_provider)
+        return physics_fallback_policy(feats, lookahead)
+
+#creates data to train a decision tree model the predict the best action
 class HybridMLPolicy:
     """Model 1: RandomForestClassifier trained on telemetry + physics safety guard."""
 
@@ -139,6 +151,7 @@ class HybridMLPolicy:
         self.model = RandomForestClassifier(n_estimators=60, max_depth=8, random_state=42)
         self.model.fit(np.array(X), np.array(y))
 
+    #has both hard coded safety as well as learned model to predict the best action
     def decide(
         self, drone: Drone, remaining_waypoints: list[list[float]], grid: FloridaAirspaceGrid, weather_provider
     ) -> ActionType:

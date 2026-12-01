@@ -5,7 +5,7 @@ from florida_map_grid import FloridaAirspaceGrid
 from global_path_planner import RouteConfig, find_safest_route
 
 # Add at top of backend/flight_runner.py
-from flight_policies import HybridMLPolicy, RLQLearningPolicy, find_nearest_hub
+from flight_policies import HybridMLPolicy, PhysicsFallbackPolicy, RLQLearningPolicy, find_nearest_hub
 
 
 CoordPair = tuple[float, float]
@@ -18,6 +18,7 @@ class FlightRunner:
         self.grid = grid
         self.planned_flights: dict[str, dict] = {}
         self.policies = {
+            "physics_fallback": PhysicsFallbackPolicy(),
             "hybrid_ml": HybridMLPolicy(),
             "rl_qlearning": RLQLearningPolicy(),
         }
@@ -31,6 +32,9 @@ class FlightRunner:
         time_step_hours: float = 0.0,
         payload_ratio: float = 0.5,
     ) -> dict:
+        if hasattr(weather_provider, "clear_popup_storms"):
+            weather_provider.clear_popup_storms()
+        
         """Computes an A* route and estimates battery usage for pre-flight approval."""
         route_geojson = find_safest_route(
             airspace_grid=self.grid,
@@ -70,12 +74,36 @@ class FlightRunner:
         self.planned_flights[flight_id] = plan
         return plan
 
+    def run_all_models(
+        self,
+        flight_id: str,
+        weather_provider,
+        popup_storm: bool = False,
+    ) -> dict:
+        """Runs Baseline, Physics Backup, Hybrid ML, and RL Q-Learning on the same flight."""
+        model_names = ("baseline", "physics_fallback", "hybrid_ml", "rl_qlearning")
+        results = {}
+        for name in model_names:
+            sim = self.run_flight(
+                flight_id=flight_id,
+                weather_provider=weather_provider,
+                model_type=name,
+                popup_storm=popup_storm,
+            )
+            results[name] = sim["drone"]
+
+        return {
+            "flight_id": flight_id,
+            "results": results,
+        }
+
     #new run flight now has avoidance and uses the trained poicies and models to make decisions on the fly, it can also divert to a hub if necessary
     def run_flight(
         self,
         flight_id: str,
         weather_provider,
         model_type: str = "baseline",
+        popup_storm: bool = False,
         max_steps: int = 500,
     ) -> dict:
         """Flies a Drone step-by-step, optionally adapting with ML or RL."""
@@ -84,6 +112,17 @@ class FlightRunner:
             raise KeyError(f"Flight '{flight_id}' not found.")
 
         waypoints = list(plan["route_geojson"]["geometry"]["coordinates"])
+
+        # Spawn an unforecasted storm mid-route so adaptive models must react
+        if hasattr(weather_provider, "clear_popup_storms"):
+            weather_provider.clear_popup_storms()
+        if popup_storm and hasattr(weather_provider, "add_popup_storm") and len(waypoints) > 6:
+            mid_idx = int(len(waypoints) * 0.45)
+            mid_lon, mid_lat = waypoints[mid_idx]
+            est_hours = plan["route_geojson"]["properties"]["estimated_flight_hours"]
+            spawn_t = max(0.5, round(est_hours * 0.30, 1))
+            weather_provider.add_popup_storm(mid_lon, mid_lat, spawn_time_hours=spawn_t)
+
         goal = tuple(plan["goal"])
         drone = Drone(
             longitude=plan["start"][0],

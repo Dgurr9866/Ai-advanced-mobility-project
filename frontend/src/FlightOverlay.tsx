@@ -20,6 +20,15 @@ const CITY_PRESETS: Record<string, [number, number]> = {
   'Fort Myers': [-81.8723, 26.6406],
 }
 
+const MODEL_STYLES: Record<string, { label: string; color: string }> = {
+  baseline: { label: 'Base', color: '#64748b' },
+  physics_fallback: { label: 'Physics', color: '#10b981' },
+  hybrid_ml: { label: 'Hybrid ML', color: '#2563eb' },
+  rl_qlearning: { label: 'RL Q-Learn', color: '#f59e0b' },
+}
+
+const ALL_MODELS = Object.keys(MODEL_STYLES)
+
 const EMPTY_GEOJSON = {
   type: 'FeatureCollection' as const,
   features: [],
@@ -28,22 +37,24 @@ const EMPTY_GEOJSON = {
 export function FlightOverlay({
   map,
   weatherMode,
-  timeStepHours,
   onTimeChange,
 }: FlightOverlayProps) {
   const [startCity, setStartCity] = useState('Miami')
   const [goalCity, setGoalCity] = useState('Jacksonville')
   const [modelType, setModelType] = useState('hybrid_ml')
+  const [speedMs, setSpeedMs] = useState(180)
+  const [popupStorm, setPopupStorm] = useState(true)
+
   const [plan, setPlan] = useState<any>(null)
-  const [flightResult, setFlightResult] = useState<any>(null)
-  const [liveTelemetry, setLiveTelemetry] = useState<any>(null)
+  const [activeResults, setActiveResults] = useState<Record<string, any> | null>(null)
+  const [liveTelemetryMap, setLiveTelemetryMap] = useState<Record<string, any>>({})
   const [isLoading, setIsLoading] = useState(false)
   const [isAnimating, setIsAnimating] = useState(false)
-  const lastWeatherTimeRef = useRef<number>(-1)
-  const checkpointMarkersRef = useRef<maplibregl.Marker[]>([]) // <-- ADD THIS  
 
   const animationRef = useRef<number | null>(null)
-  const droneMarkerRef = useRef<maplibregl.Marker | null>(null)
+  const lastWeatherTimeRef = useRef<number>(-1)
+  const droneMarkersRef = useRef<Record<string, maplibregl.Marker>>({})
+  const checkpointMarkersRef = useRef<maplibregl.Marker[]>([])
 
   const stopAnimation = () => {
     if (animationRef.current !== null) {
@@ -53,27 +64,34 @@ export function FlightOverlay({
     setIsAnimating(false)
   }
 
-  // Creates, moves, or removes the floating HTML drone marker
-  const updateDroneMarker = (coords: [number, number] | null) => {
+  const clearAllDroneMarkers = () => {
+    Object.values(droneMarkersRef.current).forEach((m) => m.remove())
+    droneMarkersRef.current = {}
+  }
+
+  // Creates or moves a labeled pill marker for a specific model
+  const updateDroneMarker = (modelKey: string, coords: [number, number]) => {
     if (!map) return
-    if (!coords) {
-      droneMarkerRef.current?.remove()
-      droneMarkerRef.current = null
-      return
-    }
-    if (!droneMarkerRef.current) {
+    const style = MODEL_STYLES[modelKey] || { label: modelKey, color: '#2563eb' }
+
+    if (!droneMarkersRef.current[modelKey]) {
       const el = document.createElement('div')
-      el.style.width = '16px'
-      el.style.height = '16px'
-      el.style.borderRadius = '50%'
-      el.style.backgroundColor = '#2563eb'
-      el.style.border = '3px solid #ffffff'
-      el.style.boxShadow = '0 0 8px rgba(37, 99, 235, 0.9)'
-      droneMarkerRef.current = new maplibregl.Marker({ element: el })
+      el.textContent = style.label
+      el.style.backgroundColor = style.color
+      el.style.color = '#ffffff'
+      el.style.fontSize = '10px'
+      el.style.fontWeight = '700'
+      el.style.padding = '2px 6px'
+      el.style.borderRadius = '999px'
+      el.style.border = '2px solid #ffffff'
+      el.style.boxShadow = '0 2px 6px rgba(0, 0, 0, 0.5)'
+      el.style.whiteSpace = 'nowrap'
+
+      droneMarkersRef.current[modelKey] = new maplibregl.Marker({ element: el })
         .setLngLat(coords)
         .addTo(map)
     } else {
-      droneMarkerRef.current.setLngLat(coords)
+      droneMarkersRef.current[modelKey].setLngLat(coords)
     }
   }
 
@@ -99,11 +117,11 @@ export function FlightOverlay({
       badge.style.cursor = 'pointer'
       badge.style.boxShadow = '0 2px 6px rgba(0,0,0,0.4)'
 
-      // Clicking a badge previews the weather and drone position at that hour
       badge.addEventListener('click', () => {
         const snappedTime = Math.round(cp.time_hours * 2) / 2
         onTimeChange(snappedTime)
-        updateDroneMarker(cp.coordinates)
+        clearAllDroneMarkers()
+        updateDroneMarker(modelType, cp.coordinates)
       })
 
       const marker = new maplibregl.Marker({ element: badge })
@@ -114,7 +132,7 @@ export function FlightOverlay({
     })
   }
 
-  // Ensures the route and trail layers exist on top of the weather grid
+  // Ensures planned-route + all 4 model trail layers exist on top of the weather grid
   const ensureFlightLayers = (targetMap: maplibregl.Map): boolean => {
     if (!targetMap.isStyleLoaded()) return false
 
@@ -126,28 +144,35 @@ export function FlightOverlay({
         source: 'planned-route',
         paint: {
           'line-color': '#0f172a',
-          'line-width': 3.5,
+          'line-width': 3,
           'line-dasharray': [2, 2],
         },
       })
     }
 
-    if (!targetMap.getSource('flown-trail')) {
-      targetMap.addSource('flown-trail', { type: 'geojson', data: EMPTY_GEOJSON })
-      targetMap.addLayer({
-        id: 'flown-trail-line',
-        type: 'line',
-        source: 'flown-trail',
-        paint: {
-          'line-color': '#2563eb',
-          'line-width': 5,
-        },
-      })
-    }
+    ALL_MODELS.forEach((key) => {
+      const srcId = `trail-${key}`
+      const layerId = `trail-line-${key}`
+      if (!targetMap.getSource(srcId)) {
+        targetMap.addSource(srcId, { type: 'geojson', data: EMPTY_GEOJSON })
+        targetMap.addLayer({
+          id: layerId,
+          type: 'line',
+          source: srcId,
+          paint: {
+            'line-color': MODEL_STYLES[key].color,
+            'line-width': 4,
+            'line-opacity': 0.9,
+          },
+        })
+      }
+    })
 
-    // Keep route and trail above the weather heatmap
     if (targetMap.getLayer('planned-route-line')) targetMap.moveLayer('planned-route-line')
-    if (targetMap.getLayer('flown-trail-line')) targetMap.moveLayer('flown-trail-line')
+    ALL_MODELS.forEach((key) => {
+      const layerId = `trail-line-${key}`
+      if (targetMap.getLayer(layerId)) targetMap.moveLayer(layerId)
+    })
 
     return true
   }
@@ -165,7 +190,7 @@ export function FlightOverlay({
       map.off('load', onReady)
       map.off('style.load', onReady)
       stopAnimation()
-      updateDroneMarker(null)
+      clearAllDroneMarkers()
       clearCheckpointMarkers()
     }
   }, [map])
@@ -177,24 +202,30 @@ export function FlightOverlay({
     source?.setData(data)
   }
 
+  const clearAllTrails = () => {
+    ALL_MODELS.forEach((key) => setSourceData(`trail-${key}`, EMPTY_GEOJSON))
+  }
+
   const clearFlight = () => {
     stopAnimation()
     setPlan(null)
-    setFlightResult(null)
-    setLiveTelemetry(null)
+    setActiveResults(null)
+    setLiveTelemetryMap({})
     setSourceData('planned-route', EMPTY_GEOJSON)
-    setSourceData('flown-trail', EMPTY_GEOJSON)
-    updateDroneMarker(null)
+    clearAllTrails()
+    clearAllDroneMarkers()
     clearCheckpointMarkers()
   }
 
   // 1. Pre-flight HITL step: request A* plan & preview on map
   const handlePlanFlight = async () => {
     stopAnimation()
-    setFlightResult(null)
-    setLiveTelemetry(null)
+    setActiveResults(null)
+    setLiveTelemetryMap({})
     setIsLoading(true)
-    onTimeChange(0) // <-- Reset the time slider to 0
+    onTimeChange(0)
+    clearAllTrails()
+    clearAllDroneMarkers()
 
     const [startLon, startLat] = CITY_PRESETS[startCity]
     const [goalLon, goalLat] = CITY_PRESETS[goalCity]
@@ -206,7 +237,7 @@ export function FlightOverlay({
         goal_lon: String(goalLon),
         goal_lat: String(goalLat),
         mode: weatherMode,
-        time_step_hours: '0', // <-- Always start new flights at time 0
+        time_step_hours: '0',
       })
       const res = await fetch(`${API_BASE}/api/flight/plan?${params}`)
       const data = await res.json()
@@ -214,8 +245,7 @@ export function FlightOverlay({
 
       setPlan(data)
       setSourceData('planned-route', data.route_geojson)
-      setSourceData('flown-trail', EMPTY_GEOJSON)
-      updateDroneMarker(data.start)
+      updateDroneMarker(modelType, data.start)
       showCheckpointMarkers(data.route_geojson.properties.time_checkpoints)
     } catch (err) {
       console.error(err)
@@ -224,27 +254,27 @@ export function FlightOverlay({
     }
   }
 
-  // 2. Operator approves plan -> run simulation & animate drone
+  // 2A. Run single selected model
   const handleApproveAndLaunch = async () => {
     if (!plan?.flight_id) return
     setIsLoading(true)
+    onTimeChange(0)
 
     try {
       const params = new URLSearchParams({
         flight_id: plan.flight_id,
         model_type: modelType,
+        popup_storm: String(popupStorm),
         mode: weatherMode,
       })
       const res = await fetch(`${API_BASE}/api/flight/run?${params}`)
       const data = await res.json()
       if (!res.ok) throw new Error(data.detail || 'Failed to run flight')
 
-      setFlightResult(data)
+      const resultsObj = { [modelType]: data.drone }
+      setActiveResults(resultsObj)
       clearCheckpointMarkers()
-      animateTrail(
-        data.drone.flown_trail_geojson.geometry.coordinates,
-        data.drone.telemetry_log
-      )
+      animateMultipleTrails(resultsObj)
     } catch (err) {
       console.error(err)
     } finally {
@@ -252,43 +282,91 @@ export function FlightOverlay({
     }
   }
 
-  const animateTrail = (coords: number[][], telemetry: any[]) => {
-    stopAnimation()
-    if (!coords || coords.length < 2) return
+  // 2B. Race all 4 models simultaneously
+  const handleRunAll = async () => {
+    if (!plan?.flight_id) return
+    setIsLoading(true)
+    onTimeChange(0)
 
+    try {
+      const params = new URLSearchParams({
+        flight_id: plan.flight_id,
+        popup_storm: String(popupStorm),
+        mode: weatherMode,
+      })
+      const res = await fetch(`${API_BASE}/api/flight/run_all?${params}`)
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.detail || 'Failed to run all models')
+
+      setActiveResults(data.results)
+      clearCheckpointMarkers()
+      animateMultipleTrails(data.results)
+    } catch (err) {
+      console.error(err)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const animateMultipleTrails = (resultsByModel: Record<string, any>) => {
+    stopAnimation()
+    clearAllTrails()
+    clearAllDroneMarkers()
     lastWeatherTimeRef.current = -1
+
+    const modelKeys = Object.keys(resultsByModel)
+    const maxSteps = Math.max(
+      ...modelKeys.map((k) => resultsByModel[k].flown_trail_geojson.geometry.coordinates.length)
+    )
+    if (maxSteps < 2) return
+
     setIsAnimating(true)
-    updateDroneMarker(coords[0] as [number, number])
     let step = 1
 
     animationRef.current = window.setInterval(() => {
-      const slice = coords.slice(0, step + 1)
-      const latestPos = slice[slice.length - 1]
+      const nextTelemetry: Record<string, any> = {}
+      let maxTimeThisTick = 0
 
-      setSourceData('flown-trail', {
-        type: 'Feature',
-        geometry: { type: 'LineString', coordinates: slice },
-        properties: {},
-      })
-      updateDroneMarker(latestPos as [number, number])
+      modelKeys.forEach((key) => {
+        const coords: number[][] = resultsByModel[key].flown_trail_geojson.geometry.coordinates
+        const log: any[] = resultsByModel[key].telemetry_log
 
-      if (telemetry?.[step - 1]) {
-        const currentTelemetry = telemetry[step - 1]
-        setLiveTelemetry(currentTelemetry)
+        const clampedStep = Math.min(step, coords.length - 1)
+        const slice = coords.slice(0, clampedStep + 1)
+        const latestPos = slice[slice.length - 1]
 
-        // Update the weather slider every 0.5 simulated hours
-        const snappedTime = Math.round(currentTelemetry.time_hours * 2) / 2
-        if (snappedTime !== lastWeatherTimeRef.current) {
-          lastWeatherTimeRef.current = snappedTime
-          onTimeChange(snappedTime)
+        setSourceData(`trail-${key}`, {
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: slice },
+          properties: {},
+        })
+        updateDroneMarker(key, latestPos as [number, number])
+
+        const tEntry = log[Math.min(clampedStep - 1, log.length - 1)]
+        if (tEntry) {
+          nextTelemetry[key] = {
+            ...tEntry,
+            finished: step >= coords.length - 1,
+          }
+          if (tEntry.time_hours > maxTimeThisTick) {
+            maxTimeThisTick = tEntry.time_hours
+          }
         }
+      })
+
+      setLiveTelemetryMap(nextTelemetry)
+
+      const snappedTime = Math.round(maxTimeThisTick * 2) / 2
+      if (snappedTime !== lastWeatherTimeRef.current) {
+        lastWeatherTimeRef.current = snappedTime
+        onTimeChange(snappedTime)
       }
 
       step += 1
-      if (step >= coords.length) {
+      if (step >= maxSteps) {
         stopAnimation()
       }
-    }, 55)
+    }, speedMs)
   }
 
   return (
@@ -333,6 +411,7 @@ export function FlightOverlay({
 
           <select value={modelType} onChange={(e) => setModelType(e.target.value)}>
             <option value="baseline">Baseline (No Adaptation)</option>
+            <option value="physics_fallback">Base + Physics Backup</option>
             <option value="hybrid_ml">Hybrid ML (RandomForest)</option>
             <option value="rl_qlearning">RL (Q-Learning)</option>
           </select>
@@ -353,16 +432,36 @@ export function FlightOverlay({
             Plan Flight
           </button>
         </div>
+
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+            Speed:
+            <select value={speedMs} onChange={(e) => setSpeedMs(Number(e.target.value))}>
+              <option value={300}>Slow</option>
+              <option value={180}>Normal</option>
+              <option value={80}>Fast</option>
+            </select>
+          </label>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={popupStorm}
+              onChange={(e) => setPopupStorm(e.target.checked)}
+            />
+            Pop-up Storm
+          </label>
+        </div>
       </div>
 
       {/* Pre-Flight HITL Approval Card */}
-      {plan && !flightResult && (
+      {plan && !activeResults && (
         <div
           style={{
             position: 'absolute',
-            top: '96px',
+            top: '136px',
             left: '14px',
-            maxWidth: '320px',
+            maxWidth: '350px',
             backgroundColor: 'rgba(15, 23, 42, 0.96)',
             color: '#f8fafc',
             padding: '14px 16px',
@@ -377,7 +476,7 @@ export function FlightOverlay({
           <div style={{ fontWeight: 700, color: '#4ade80', marginBottom: '6px' }}>
             Approve Flight Plan ({startCity} → {goalCity})
           </div>
-          <div style={{ color: '#cbd5e1', marginBottom: '10px' }}>
+          <div style={{ color: '#cbd5e1', marginBottom: '8px' }}>
             Distance: <b>{plan.summary.distance_miles} mi</b>
             <br />
             Est. Arrival Battery: <b>{plan.summary.estimated_arrival_battery}%</b>
@@ -385,11 +484,11 @@ export function FlightOverlay({
             Max Forecast Danger: <b>{plan.summary.max_danger}</b>
           </div>
 
-        <div style={{ fontSize: '11px', color: '#93c5fd', marginBottom: '10px' }}>
+          <div style={{ fontSize: '11px', color: '#93c5fd', marginBottom: '10px' }}>
             Tip: Click any <b>+Xh</b> badge on the route to preview weather at that time.
           </div>
 
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <button
               onClick={handleApproveAndLaunch}
               disabled={isLoading}
@@ -399,11 +498,27 @@ export function FlightOverlay({
                 fontWeight: 700,
                 border: 'none',
                 borderRadius: '4px',
-                padding: '6px 12px',
+                padding: '6px 10px',
                 cursor: 'pointer',
               }}
             >
-              Approve &amp; Launch
+              Launch Selected
+            </button>
+
+            <button
+              onClick={handleRunAll}
+              disabled={isLoading}
+              style={{
+                backgroundColor: '#f59e0b',
+                color: '#0f172a',
+                fontWeight: 700,
+                border: 'none',
+                borderRadius: '4px',
+                padding: '6px 10px',
+                cursor: 'pointer',
+              }}
+            >
+              Race All 4
             </button>
 
             <button
@@ -413,7 +528,7 @@ export function FlightOverlay({
                 color: '#f8fafc',
                 border: 'none',
                 borderRadius: '4px',
-                padding: '6px 12px',
+                padding: '6px 10px',
                 cursor: 'pointer',
               }}
             >
@@ -423,35 +538,65 @@ export function FlightOverlay({
         </div>
       )}
 
-      {/* Live Telemetry & Final Status Card */}
-      {flightResult && (
+      {/* Live Telemetry & Side-by-Side Comparison Card */}
+      {activeResults && (
         <div
           style={{
             position: 'absolute',
-            top: '96px',
+            top: '136px',
             left: '14px',
-            maxWidth: '330px',
-            backgroundColor: 'rgba(15, 23, 42, 0.92)',
+            minWidth: '340px',
+            backgroundColor: 'rgba(15, 23, 42, 0.94)',
             color: '#f8fafc',
             padding: '12px 14px',
             borderRadius: '8px',
             fontSize: '12px',
-            lineHeight: 1.5,
+            lineHeight: 1.6,
             zIndex: 15,
           }}
         >
-          <div>
-            <b>Status:</b>{' '}
-            {isAnimating
-              ? 'IN_FLIGHT — En route...'
-              : `${flightResult.drone.status} — ${flightResult.drone.status_reason}`}
+          <div style={{ fontWeight: 700, marginBottom: '6px' }}>
+            Flight Telemetry ({startCity} → {goalCity})
           </div>
-          {liveTelemetry && (
-            <div style={{ color: '#93c5fd', marginTop: '4px' }}>
-              t=+{liveTelemetry.time_hours}h | Battery: <b>{liveTelemetry.battery_percent}%</b> |
-              Speed: {liveTelemetry.groundspeed_mph} mph | Action: <b>{liveTelemetry.action}</b>
-            </div>
-          )}
+          {Object.entries(activeResults).map(([key, droneData]) => {
+            const style = MODEL_STYLES[key] || { label: key, color: '#2563eb' }
+            const t = liveTelemetryMap[key]
+            const showFinal = !isAnimating || t?.finished
+            return (
+              <div
+                key={key}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  borderTop: '1px solid rgba(255,255,255,0.08)',
+                  paddingTop: '4px',
+                  marginTop: '4px',
+                }}
+              >
+                <span
+                  style={{
+                    width: '10px',
+                    height: '10px',
+                    borderRadius: '50%',
+                    backgroundColor: style.color,
+                    display: 'inline-block',
+                    flexShrink: 0,
+                  }}
+                />
+                <b style={{ minWidth: '72px' }}>{style.label}:</b>
+                <span>
+                  {showFinal ? (
+                    <b>{droneData.status}</b>
+                  ) : (
+                    <span>{t?.action || 'IN_FLIGHT'}</span>
+                  )}{' '}
+                  | Bat: <b>{t ? `${t.battery_percent}%` : `${droneData.battery_percent}%`}</b> |{' '}
+                  t=+{t ? t.time_hours : droneData.sim_time_hours}h
+                </span>
+              </div>
+            )
+          })}
         </div>
       )}
     </>

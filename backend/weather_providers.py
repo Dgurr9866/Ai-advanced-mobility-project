@@ -104,6 +104,26 @@ class SimulatedFloridaWeather(BaseWeatherProvider):
             axes, moisture_field, bounds_error=False, fill_value=None
         )
 
+    #storms spawn mid flight forcing reroutes
+    def clear_popup_storms(self):
+        """Removes any temporary mid-flight pop-up storms."""
+        self.storms = [s for s in self.storms if not s.get("is_popup", False)]
+
+    def add_popup_storm(self, lon: float, lat: float, spawn_time_hours: float):
+        """Spawns an unforecasted storm cell that forms mid-flight."""
+        self.clear_popup_storms()
+        self.storms.append({
+            "start_longitude": lon,
+            "start_latitude": lat,
+            "velocity_longitude_per_hour": 0.02,
+            "velocity_latitude_per_hour": 0.01,
+            "radius_miles": 22.0,
+            "peak_wind_mph": 48.0,
+            "peak_rain_inches_per_hour": 1.6,
+            "spawn_time_hours": spawn_time_hours,
+            "is_popup": True,
+        })
+
     @classmethod
     def generate_random_scenario(
         cls,
@@ -155,6 +175,7 @@ class SimulatedFloridaWeather(BaseWeatherProvider):
     def get_weather_batch(
       self, longitudes: np.ndarray, latitudes: np.ndarray, time_step_hours: float = 0.0
   ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        
         clamped_time = float(np.clip(time_step_hours, self.noise_times[0], self.noise_times[-1]))
         times = np.full_like(longitudes, clamped_time)
 
@@ -166,6 +187,11 @@ class SimulatedFloridaWeather(BaseWeatherProvider):
         rains = np.maximum(0.0, (self.moisture_noise_interp(query) - 0.85) * 0.22)
 
         for storm in self.storms:
+            spawn_t = storm.get("spawn_time_hours", 0.0)
+            if time_step_hours < spawn_t:
+                continue
+            ramp = min(1.0, (time_step_hours - spawn_t) / 0.5) if spawn_t > 0.0 else 1.0
+
             s_lon = storm["start_longitude"] + storm["velocity_longitude_per_hour"] * time_step_hours
             s_lat = storm["start_latitude"] + storm["velocity_latitude_per_hour"] * time_step_hours
 
@@ -178,6 +204,7 @@ class SimulatedFloridaWeather(BaseWeatherProvider):
             mask = dist_miles < storm["radius_miles"] * 2.0
             if np.any(mask):
                 intensity = np.exp(-0.5 * (dist_miles[mask] / (storm["radius_miles"] * 0.5)) ** 2)
+                intensity *= ramp #storm appears gradually over time
                 wind_speeds[mask] += np.maximum(0.0, (storm["peak_wind_mph"] - wind_speeds[mask]) * intensity)
                 rains[mask] += storm["peak_rain_inches_per_hour"] * intensity
                 wind_dirs[mask] = (wind_dirs[mask] + 45.0 * intensity) % 360.0
@@ -206,6 +233,11 @@ class SimulatedFloridaWeather(BaseWeatherProvider):
 
         # 2. Layer localized severe storm cells on top of the underlying field
         for storm in self.storms:
+            spawn_t = storm.get("spawn_time_hours", 0.0)
+            if time_step_hours < spawn_t:
+                continue
+            ramp = min(1.0, (time_step_hours - spawn_t) / 0.5) if spawn_t > 0.0 else 1.0
+
             current_storm_longitude = (
                 storm["start_longitude"]
                 + storm["velocity_longitude_per_hour"] * time_step_hours
@@ -223,6 +255,7 @@ class SimulatedFloridaWeather(BaseWeatherProvider):
                 intensity = math.exp(
                     -0.5 * (distance_miles / (storm["radius_miles"] * 0.5)) ** 2
                 )
+                intensity *= ramp  # storm appears gradually over time
                 wind_speed_mph += max(
                     0.0, (storm["peak_wind_mph"] - wind_speed_mph) * intensity
                 )
