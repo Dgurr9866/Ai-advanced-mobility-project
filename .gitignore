@@ -16,3 +16,4 @@ crash.log
 
 # IDE configuration
 .idea/
+backend/benchmark/results/
