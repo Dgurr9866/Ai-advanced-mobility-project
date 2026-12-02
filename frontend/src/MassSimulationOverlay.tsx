@@ -292,7 +292,21 @@ const animateFleet = () => {
       map.off('load', drawRoutes)
     }
   }, [map, missions, model])
+	// Clean up mass simulation when switching modes.
+	useEffect(() => {
+		return () => {
+			stopAnimation()
+			clearDroneMarkers()
 
+			const source = map?.getSource('mass-routes') as
+				maplibregl.GeoJSONSource | undefined
+
+			source?.setData({
+				type: 'FeatureCollection',
+				features: []
+			})
+		}
+	}, [map])
   // Calculate outcomes for the selected model
   const results = missions
     .map(m => m.models?.[model])
