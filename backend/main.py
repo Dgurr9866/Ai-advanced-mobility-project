@@ -66,6 +66,20 @@ def _get_weather_provider(mode: str):
 
 flight_runner = FlightRunner(airspace_grid)
 
+#this is to refresh the simulated weather scenario, useful for testing different scenarios
+@app.get("/api/weather/refresh")
+def refresh_weather():
+    global simulated_weather
+    simulated_weather = SimulatedFloridaWeather.generate_random_scenario(num_storms=6)
+
+    # Clear cached simulated weather grids so /api/weather recalculates them
+    for key in list(weather_grid_cache.keys()):
+        if key[0] == "simulated":
+            del weather_grid_cache[key]
+
+    return {"message": "Simulated weather refreshed."}
+
+
 #gets cities from the geojson
 @app.get("/api/cities")
 def get_major_cities(min_population: int = 75000):
