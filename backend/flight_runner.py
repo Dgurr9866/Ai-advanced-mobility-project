@@ -156,7 +156,8 @@ class FlightRunner:
         policy = self.policies.get(model_type)
         waypoint_idx = 1
         diverting = False
-        reroute_cooldown = 0  # Avoid recalculating A* every single tick
+        reroute_cooldown = 0
+        reroutes_used = 0
 
         for _ in range(max_steps):
             if drone.status == "CRASHED":
@@ -172,7 +173,7 @@ class FlightRunner:
             if policy is not None and not diverting:
                 action = policy.decide(drone, waypoints[waypoint_idx:], self.grid, weather_provider)
 
-            if action == "REROUTE_ASTAR" and reroute_cooldown == 0:
+            if action == "REROUTE_ASTAR" and reroute_cooldown == 0 and reroutes_used < 10:
                 try:
                     reroute_weights = {"safe_eco": 3.2, "safe_fast": 3.2, "eco_fast": 0.8}
                     new_route = find_safest_route(
@@ -188,9 +189,12 @@ class FlightRunner:
                     )
                     waypoints = new_route["geometry"]["coordinates"]
                     waypoint_idx = 1
-                    reroute_cooldown = 8
+                    reroute_cooldown = 16
+                    reroutes_used += 1
                 except RuntimeError:
                     action = "CONSERVE_BATTERY"
+                    reroute_cooldown = 16
+                    reroutes_used += 1
 
             elif action == "DIVERT_HUB" and not diverting:
                 _, hub_coords = find_nearest_hub(drone.longitude, drone.latitude)

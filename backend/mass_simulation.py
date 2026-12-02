@@ -61,7 +61,7 @@ def run_mass_simulation(
     # PASS 2: Bake pop-up storms onto saved_weather along each A* path
     # ---------------------------------------------------------
     if popup_storm and hasattr(saved_weather, "add_popup_storm"):
-        for item in planned_missions:
+        for item in planned_missions[:4]:
             route = item["plan"]["route_geojson"]
             coords = route["geometry"]["coordinates"]
             if len(coords) < 3:
@@ -70,7 +70,6 @@ def run_mass_simulation(
             mid_idx = len(coords) // 2
             storm_lon, storm_lat = coords[mid_idx][0], coords[mid_idx][1]
 
-            # Spawn the storm slightly before the drone reaches the midpoint
             checkpoints = route.get("properties", {}).get("time_checkpoints", [])
             if checkpoints:
                 mid_cp = checkpoints[len(checkpoints) // 2]
@@ -79,6 +78,7 @@ def run_mass_simulation(
                 spawn_time = 1.0
 
             saved_weather.add_popup_storm(storm_lon, storm_lat, spawn_time)
+            print(f"[Mass Sim] Added pop-up storm on Mission {item['mission_number']} at t=+{spawn_time}h") 
 
     # ---------------------------------------------------------
     # PASS 3: Run all 7 models against the baked saved_weather
