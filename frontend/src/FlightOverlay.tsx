@@ -13,7 +13,7 @@ interface FlightOverlayProps {
   onBusyChange: (busy: boolean) => void
 }
 
-const API_BASE = 'http://localhost:8000'
+const API_BASE = ''
 
 const CITY_PRESETS: Record<string, [number, number]> = {
   Miami: [-80.1918, 25.7617],

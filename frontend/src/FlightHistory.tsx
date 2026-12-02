@@ -4,7 +4,7 @@ import { BatchTable, CrashStatistics, FlightTable, ModelAnalytics } from './Flig
 import type { CrashReason, HistoryBatch, HistoryFlight, ModelStatistics, Sort } from './FlightHistoryTables'
 import './FlightHistory.css'
 
-const DASHBOARD_URL = 'http://localhost:8000/api/flight/history/dashboard'
+const DASHBOARD_URL = '/api/flight/history/dashboard'
 
 const TABS = [
   ['all', 'All Flights'],

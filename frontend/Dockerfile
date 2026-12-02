@@ -22,7 +22,7 @@ FROM nginx:alpine
 
 # Copy built files into Nginx web directory
 COPY --from=build /app/dist /usr/share/nginx/html
-
+COPY nginx.conf /etc/nginx/conf.d/default.conf
 # Expose HTTP port
 EXPOSE 80
 

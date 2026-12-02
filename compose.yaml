@@ -1,14 +1,14 @@
+
 services:
   frontend:
     build: ./frontend
     ports:
-      - "${FRONTEND_PORT:-3000}:80"
-      depends_on:
-        - backend
-      restart: unless-stopped
-    
-      networks:
-        - drone-network
+      - "${FRONTEND_BIND:-127.0.0.1}:${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+    networks:
+      - drone-network
 
   backend:
     build: ./backend
@@ -18,7 +18,7 @@ services:
       - "8000"
     restart: unless-stopped
     volumes:
-      - ./frontend/public/data:/frontend/public/data:ro #needed for geojsons
+      - ./frontend/public/data:/frontend/public/data:ro
       - flight-history:/var/lib/flight-history
     networks:
       - drone-network

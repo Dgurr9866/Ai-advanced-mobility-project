@@ -6,3 +6,13 @@
 *.sqlite3-*
 *.db
 *.db-*
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+crash.log
+
+# IDE configuration
+.idea/
