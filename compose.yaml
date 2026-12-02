@@ -2,18 +2,21 @@ services:
   frontend:
     build: ./frontend
     ports:
-      - "127.0.0.1:3000:80"
-    depends_on:
-      - backend
-    networks:
-      - drone-network
+      - "${FRONTEND_PORT:-3000}:80"
+      depends_on:
+        - backend
+      restart: unless-stopped
+    
+      networks:
+        - drone-network
 
   backend:
     build: ./backend
     environment:
       FLIGHT_HISTORY_DB_PATH: /var/lib/flight-history/flight_history.sqlite3
-    ports:
-      - "127.0.0.1:8000:8000"
+    expose:
+      - "8000"
+    restart: unless-stopped
     volumes:
       - ./frontend/public/data:/frontend/public/data:ro #needed for geojsons
       - flight-history:/var/lib/flight-history
