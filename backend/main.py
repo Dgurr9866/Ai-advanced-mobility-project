@@ -284,6 +284,7 @@ def get_planned_route(
 def run_mass_flights(
     num_missions: int = 10,
     seed: int = 42,
+    popup_storm: bool = True,
 ):
     # Reuse the same Florida cities as the Flight Planner
     cities = get_major_cities()
@@ -296,6 +297,7 @@ def run_mass_flights(
             cities=cities,
             num_missions=num_missions,
             seed=seed,
+            popup_storm=popup_storm,
         )
 
     except (ValueError, RuntimeError, KeyError) as error:

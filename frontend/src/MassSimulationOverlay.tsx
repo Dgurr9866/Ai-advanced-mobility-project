@@ -30,6 +30,7 @@ type DroneResult = {
   battery_percent: number
   max_danger_encountered: number
   sim_time_hours: number
+  telemetry_log?: Array<{ time_hours: number }>
   flown_trail_geojson: {
     geometry: { coordinates: number[][] }
   }
@@ -45,18 +46,25 @@ type Mission = {
 
 type Props = {
   map: maplibregl.Map | null
+  onTimeChange: (hours: number) => void
 }
 
-export function MassSimulationOverlay({ map }: Props) {
+export function MassSimulationOverlay({ map, onTimeChange }: Props) {
   const [missions, setMissions] = useState<Mission[]>([])
   const [model, setModel] = useState('baseline')
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
+
+  const [popupStorm, setPopupStorm] = useState(true)
 	
 	// Store the animation timer and drone markers
 	const animationRef = useRef<number | null>(null)
 	const droneMarkersRef = useRef<Record<number, maplibregl.Marker>>({})
 	const [isAnimating, setIsAnimating] = useState(false)
+	const [speedMs] = useState(180)
+
+  const lastWeatherHourRef = useRef<number>(-1)
+
 	// Stop the animation
 	const stopAnimation = () => {
 		if (animationRef.current !== null) {
@@ -103,61 +111,86 @@ export function MassSimulationOverlay({ map }: Props) {
 	}
 
 	// Animate all 10 drones along their recorded flight paths
-	const animateFleet = () => {
-		stopAnimation()
-		clearDroneMarkers()
+const animateFleet = () => {
+    stopAnimation()
+    clearDroneMarkers()
 
-		const flights = missions
-			.map(mission => ({
-				number: mission.mission_number,
-				coordinates: mission.models?.[model]?.flown_trail_geojson.geometry.coordinates,
-			}))
-			.filter(flight => flight.coordinates && flight.coordinates.length > 1)
+    const flights = missions
+      .map(mission => {
+        const drone = mission.models?.[model]
+        return {
+          number: mission.mission_number,
+          coordinates: drone?.flown_trail_geojson.geometry.coordinates,
+          simTimeHours: drone?.sim_time_hours ?? 0,
+          telemetryLog: drone?.telemetry_log,
+        }
+      })
+      .filter(flight => flight.coordinates && flight.coordinates.length > 1)
 
-		if (flights.length === 0) return
+    if (flights.length === 0) return
 
-		console.log('Animation flights:', flights.length, flights)
-		const segmentDuration = 180
-		const startTime = performance.now()
+    // Reset weather timeline to takeoff (t = 0h)
+    lastWeatherHourRef.current = 0
+    onTimeChange(0)
 
-		setIsAnimating(true)
+    const segmentDuration = speedMs
+    const startTime = performance.now()
 
-		const animate = (now: number) => {
-			const elapsed = Math.max(0, now - startTime)
-			const progress = elapsed / segmentDuration
-			const step = Math.floor(progress)
-			const fraction = progress - step
+    setIsAnimating(true)
 
-			let finished = true
+    const animate = (now: number) => {
+      const elapsed = Math.max(0, now - startTime)
+      const progress = elapsed / segmentDuration
+      const step = Math.floor(progress)
+      const fraction = progress - step
 
-			flights.forEach(flight => {
-				const coordinates = flight.coordinates!
+      let finished = true
+      let activeSimHour = 0
 
-				const index = Math.min(step, coordinates.length - 1)
-				const nextIndex = Math.min(index + 1, coordinates.length - 1)
+      flights.forEach(flight => {
+        const coordinates = flight.coordinates!
+        const lastIdx = coordinates.length - 1
 
-				const start = coordinates[Math.max(0, index)]
-				const end = coordinates[Math.max(0, nextIndex)]
+        const index = Math.min(step, lastIdx)
+        const nextIndex = Math.min(index + 1, lastIdx)
 
-				// Interpolate between recorded positions
-				const longitude = start[0] + (end[0] - start[0]) * fraction
-				const latitude = start[1] + (end[1] - start[1]) * fraction
+        const start = coordinates[Math.max(0, index)]
+        const end = coordinates[Math.max(0, nextIndex)]
 
-				updateDroneMarker(flight.number, [longitude, latitude])
+        const longitude = start[0] + (end[0] - start[0]) * fraction
+        const latitude = start[1] + (end[1] - start[1]) * fraction
 
-				if (step < coordinates.length - 1) finished = false
-			})
+        updateDroneMarker(flight.number, [longitude, latitude])
 
-			if (finished) {
-				stopAnimation()
-				return
-			}
+        if (step < lastIdx) {
+          finished = false
+          // Read exact time from telemetry_log if available, otherwise interpolate
+          const flightHour =
+            flight.telemetryLog?.[index]?.time_hours ??
+            ((index + fraction) / lastIdx) * flight.simTimeHours
+          if (flightHour > activeSimHour) {
+            activeSimHour = flightHour
+          }
+        }
+      })
 
-			animationRef.current = requestAnimationFrame(animate)
-		}
+      // Snap to 0.5h increments so we don't spam /api/weather at 60fps
+      const snappedHour = Math.round(activeSimHour * 2) / 2
+      if (!finished && snappedHour !== lastWeatherHourRef.current) {
+        lastWeatherHourRef.current = snappedHour
+        onTimeChange(snappedHour)
+      }
 
-		animationRef.current = requestAnimationFrame(animate)
-	}
+      if (finished) {
+        stopAnimation()
+        return
+      }
+
+      animationRef.current = requestAnimationFrame(animate)
+    }
+
+    animationRef.current = requestAnimationFrame(animate)
+  }
 	
   // Run the backend simulation ONLY when the button is clicked
   async function runSimulation() {
@@ -259,7 +292,21 @@ export function MassSimulationOverlay({ map }: Props) {
       map.off('load', drawRoutes)
     }
   }, [map, missions, model])
+	// Clean up mass simulation when switching modes.
+	useEffect(() => {
+		return () => {
+			stopAnimation()
+			clearDroneMarkers()
 
+			const source = map?.getSource('mass-routes') as
+				maplibregl.GeoJSONSource | undefined
+
+			source?.setData({
+				type: 'FeatureCollection',
+				features: []
+			})
+		}
+	}, [map])
   // Calculate outcomes for the selected model
   const results = missions
     .map(m => m.models?.[model])
@@ -310,6 +357,14 @@ export function MassSimulationOverlay({ map }: Props) {
             <option key={key} value={key}>{label}</option>
           ))}
         </select>
+        <label style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={popupStorm}
+              onChange={(e) => setPopupStorm(e.target.checked)}
+            />
+            Pop-up Storm
+          </label>
       </div>
 
       {error && <p style={{ color: '#f87171' }}>{error}</p>}
