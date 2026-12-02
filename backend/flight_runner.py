@@ -3,6 +3,7 @@ import uuid
 from drone import Drone
 from florida_map_grid import FloridaAirspaceGrid
 from global_path_planner import RouteConfig, find_safest_route
+from geo_utils import haversine_miles
 
 # Add at top of backend/flight_runner.py
 from flight_policies import (
@@ -199,23 +200,31 @@ class FlightRunner:
 
             elif action == "DIVERT_HUB" and not diverting:
                 _, hub_coords = find_nearest_hub(drone.longitude, drone.latitude)
-                try:
-                    divert_route = find_safest_route(
-                        self.grid,
-                        weather_provider,
-                        start=(drone.longitude, drone.latitude),
-                        goal=hub_coords,
-                        config=RouteConfig(
-                            time_step_hours=drone.sim_time_hours,
-                            payload_ratio=drone.payload_ratio,
-                        ),
-                    )
-                    waypoints = divert_route["geometry"]["coordinates"]
-                    waypoint_idx = 1
-                    diverting = True
-                except RuntimeError:
+                dist_to_goal = haversine_miles(drone.longitude, drone.latitude, goal[0], goal[1])
+                dist_to_hub = haversine_miles(drone.longitude, drone.latitude, hub_coords[0], hub_coords[1])
+
+                # Never fly past the destination to chase a farther diversion hub
+                if dist_to_goal <= dist_to_hub:
                     action = "CONSERVE_BATTERY"
-                    action_reason = "No route to the diversion hub"
+                    action_reason = "Destination is at least as close as the diversion hub"
+                else:
+                    try:
+                        divert_route = find_safest_route(
+                            self.grid,
+                            weather_provider,
+                            start=(drone.longitude, drone.latitude),
+                            goal=hub_coords,
+                            config=RouteConfig(
+                                time_step_hours=drone.sim_time_hours,
+                                payload_ratio=drone.payload_ratio,
+                            ),
+                        )
+                        waypoints = divert_route["geometry"]["coordinates"]
+                        waypoint_idx = 1
+                        diverting = True
+                    except RuntimeError:
+                        action = "CONSERVE_BATTERY"
+                        action_reason = "No route to the diversion hub"
 
             curr_idx = self.grid.snap_coordinate_to_grid(drone.longitude, drone.latitude)
             cell_danger = (
