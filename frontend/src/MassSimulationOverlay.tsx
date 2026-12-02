@@ -95,8 +95,6 @@ export function MassSimulationOverlay({ map }: Props) {
 			// Move the existing marker to its new position
 			droneMarkersRef.current[missionNumber].setLngLat(coords)
 		}
-	
-		setIsAnimating(false)
 	}
 
 	// Remove all drone markers from the map
@@ -119,13 +117,15 @@ export function MassSimulationOverlay({ map }: Props) {
 
 		if (flights.length === 0) return
 
+		console.log('Animation flights:', flights.length, flights)
 		const segmentDuration = speedMs
 		const startTime = performance.now()
 
 		setIsAnimating(true)
 
 		const animate = (now: number) => {
-			const progress = (now - startTime) / segmentDuration
+			const elapsed = Math.max(0, now - startTime)
+			const progress = elapsed / segmentDuration
 			const step = Math.floor(progress)
 			const fraction = progress - step
 
@@ -137,8 +137,8 @@ export function MassSimulationOverlay({ map }: Props) {
 				const index = Math.min(step, coordinates.length - 1)
 				const nextIndex = Math.min(index + 1, coordinates.length - 1)
 
-				const start = coordinates[index]
-				const end = coordinates[nextIndex]
+				const start = coordinates[Math.max(0, index)]
+				const end = coordinates[Math.max(0, nextIndex)]
 
 				// Interpolate between recorded positions
 				const longitude = start[0] + (end[0] - start[0]) * fraction
