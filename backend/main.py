@@ -122,11 +122,12 @@ def run_all_flights(
 ):
     provider = _get_weather_provider(mode)
     try:
-        return flight_runner.run_all_models(
+        result = flight_runner.run_all_models(
             flight_id=flight_id,
             weather_provider=provider,
             popup_storm=popup_storm,
         )
+        return {**result, "weather_source": "simulated" if provider is simulated_weather else "live"}
     except (KeyError, ValueError, RuntimeError) as error:
         raise HTTPException(status_code=400, detail=str(error))
 
@@ -139,12 +140,13 @@ def run_flight(
 ):
     provider = _get_weather_provider(mode)
     try:
-        return flight_runner.run_flight(
+        result = flight_runner.run_flight(
             flight_id=flight_id,
             weather_provider=provider,
             model_type=model_type,
             popup_storm=popup_storm,
         )
+        return {**result, "weather_source": "simulated" if provider is simulated_weather else "live"}
     except (KeyError, ValueError, RuntimeError) as error:
         raise HTTPException(status_code=400, detail=str(error))
 

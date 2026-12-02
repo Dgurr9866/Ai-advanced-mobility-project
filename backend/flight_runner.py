@@ -64,7 +64,9 @@ class FlightRunner:
             sim_time_hours=time_step_hours,
         )
         distance_miles = route_geojson["properties"]["distance_miles"]
-        est_burn = preview_drone.estimate_battery_burn(distance_miles)
+        est_burn = preview_drone.estimate_route_battery_burn(
+            route_geojson["geometry"]["coordinates"], weather_provider
+        )
 
         flight_id = str(uuid.uuid4())[:8]
         plan = {
@@ -133,7 +135,8 @@ class FlightRunner:
         # Spawn an unforecasted storm mid-route so adaptive models must react
         if hasattr(weather_provider, "clear_popup_storms"):
             weather_provider.clear_popup_storms()
-        if popup_storm and hasattr(weather_provider, "add_popup_storm") and len(waypoints) > 6:
+        storm_injected = popup_storm and hasattr(weather_provider, "add_popup_storm") and len(waypoints) > 6
+        if storm_injected:
             mid_idx = int(len(waypoints) * 0.45)
             mid_lon, mid_lat = waypoints[mid_idx]
             est_hours = plan["route_geojson"]["properties"]["estimated_flight_hours"]
@@ -167,6 +170,8 @@ class FlightRunner:
             if policy is not None and not diverting:
                 action = policy.decide(drone, waypoints[waypoint_idx:], self.grid, weather_provider)
 
+            requested_action = action
+            action_reason = ""
             if action == "REROUTE_ASTAR" and reroute_cooldown == 0:
                 try:
                     reroute_weights = {"safe_eco": 3.2, "safe_fast": 3.2, "eco_fast": 0.8}
@@ -186,6 +191,11 @@ class FlightRunner:
                     reroute_cooldown = 8
                 except RuntimeError:
                     action = "CONSERVE_BATTERY"
+                    action_reason = "No reroute found"
+
+            elif action == "REROUTE_ASTAR":
+                action = "CONTINUE"
+                action_reason = "Reroute cooldown"
 
             elif action == "DIVERT_HUB" and not diverting:
                 _, hub_coords = find_nearest_hub(drone.longitude, drone.latitude)
@@ -205,6 +215,7 @@ class FlightRunner:
                     diverting = True
                 except RuntimeError:
                     action = "CONSERVE_BATTERY"
+                    action_reason = "No route to the diversion hub"
 
             curr_idx = self.grid.snap_coordinate_to_grid(drone.longitude, drone.latitude)
             cell_danger = (
@@ -224,6 +235,8 @@ class FlightRunner:
                 speed_multiplier=speed_mult,
                 action_label=action,
                 cell_danger=cell_danger,
+                requested_action=requested_action,
+                action_reason=action_reason,
             )
             if reached:
                 waypoint_idx += 1
@@ -234,5 +247,5 @@ class FlightRunner:
             "flight_id": flight_id,
             "model_type": model_type,
             "route_geojson": plan["route_geojson"],
-            "drone": drone.to_dict(),
+            "drone": {**drone.to_dict(), "popup_storm_injected": storm_injected},
         }

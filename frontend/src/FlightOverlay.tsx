@@ -60,6 +60,7 @@ export function FlightOverlay({
   }, [])
 
   const [showReport, setShowReport] = useState(false)
+  const [runWeatherSource, setRunWeatherSource] = useState<'live' | 'simulated' | undefined>()
 
   const [modelType, setModelType] = useState('hybrid_ml')
   const [speedMs, setSpeedMs] = useState(180)
@@ -263,7 +264,7 @@ export function FlightOverlay({
       const data = await res.json()
       if (!res.ok) throw new Error(data.detail || 'Failed to plan flight')
 
-      setPlan(data)
+      setPlan({ ...data, startCity, goalCity })
       setSourceData('planned-route', data.route_geojson)
       updateDroneMarker(modelType, data.start)
       showCheckpointMarkers(data.route_geojson.properties.time_checkpoints)
@@ -292,6 +293,7 @@ export function FlightOverlay({
       if (!res.ok) throw new Error(data.detail || 'Failed to run flight')
 
       const resultsObj = { [modelType]: data.drone }
+      setRunWeatherSource(data.weather_source)
       setActiveResults(resultsObj)
       clearCheckpointMarkers()
       animateMultipleTrails(resultsObj)
@@ -318,6 +320,7 @@ export function FlightOverlay({
       const data = await res.json()
       if (!res.ok) throw new Error(data.detail || 'Failed to run all models')
 
+      setRunWeatherSource(data.weather_source)
       setActiveResults(data.results)
       clearCheckpointMarkers()
       animateMultipleTrails(data.results)
@@ -497,7 +500,7 @@ export function FlightOverlay({
           }}
         >
           <div style={{ fontWeight: 700, color: '#4ade80', marginBottom: '6px' }}>
-            Approve Flight Plan ({startCity} → {goalCity})
+            Approve Flight Plan ({plan.startCity} → {plan.goalCity})
           </div>
           <div style={{ color: '#cbd5e1', marginBottom: '8px' }}>
             Distance: <b>{plan.summary.distance_miles} mi</b>
@@ -579,7 +582,7 @@ export function FlightOverlay({
           }}
         >
           <div style={{ fontWeight: 700, marginBottom: '6px' }}>
-            Flight Telemetry ({startCity} → {goalCity})
+            Flight Telemetry ({plan?.startCity} → {plan?.goalCity})
           </div>
           {Object.entries(activeResults).map(([key, droneData]) => {
             const style = MODEL_STYLES[key] || { label: key, color: '#2563eb' }
@@ -640,10 +643,12 @@ export function FlightOverlay({
           </button>
         </div>  
       )}
-      {showReport && activeResults && (
+      {showReport && activeResults && plan && (
         <FlightReportView
-          startCity={startCity}
-          goalCity={goalCity}
+          startCity={plan.startCity}
+          goalCity={plan.goalCity}
+          plannedArrivalBattery={plan.summary.estimated_arrival_battery}
+          weatherSource={runWeatherSource}
           results={activeResults}
           modelStyles={MODEL_STYLES}
           onBack={() => setShowReport(false)}

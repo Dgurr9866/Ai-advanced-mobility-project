@@ -43,6 +43,27 @@ class Drone:
         payload_factor = 1.0 + 0.35 * self.payload_ratio
         return distance_miles * self.BASE_BURN_PER_MILE * aero_factor * weather_drag * payload_factor
 
+    def _groundspeed_mph(self, headwind_mph: float, speed_multiplier: float = 1.0) -> float:
+        return max(10.0, self.cruise_speed_mph * speed_multiplier - 0.6 * headwind_mph)
+
+    def estimate_route_battery_burn(self, waypoints: list[list[float]], weather_provider) -> float:
+        """Estimate cruise battery use by sampling forecast weather at each leg's start."""
+        departure_time = self.sim_time_hours
+        total_burn = 0.0
+        for start, end in zip(waypoints, waypoints[1:]):
+            distance, bearing = distance_and_bearing_miles(*start, *end)
+            if distance == 0:
+                continue
+            weather = weather_provider.get_weather_at(*start, departure_time)
+            headwind = calculate_headwind_mph(
+                weather["wind_speed_mph"], weather["wind_direction_degrees"], bearing
+            )
+            total_burn += self.estimate_battery_burn(
+                distance, headwind_mph=headwind, rain_in_hr=weather["rain_inches_per_hour"]
+            )
+            departure_time += distance / self._groundspeed_mph(headwind)
+        return total_burn
+
     #returns the features of the drone the the ml model will use for training and prediction
     def get_ml_features(
         self,
@@ -80,7 +101,9 @@ class Drone:
         speed_multiplier: float = 1.0,
         step_minutes: float = 3.0,
         action_label: str = "CONTINUE",
-        cell_danger: float = 0.0,         # <-- ADD THIS
+        cell_danger: float = 0.0,
+        requested_action: str | None = None,
+        action_reason: str = "",
     ) -> bool:
         """
         Advances the drone by one time step toward (target_lon, target_lat).
@@ -113,8 +136,7 @@ class Drone:
             )
             return False
 
-        airspeed = self.cruise_speed_mph * speed_multiplier
-        groundspeed = max(10.0, airspeed - 0.6 * headwind)
+        groundspeed = self._groundspeed_mph(headwind, speed_multiplier)
         step_miles = groundspeed * dt_hours
 
         #if its going farther than the distance to target its done
@@ -143,9 +165,12 @@ class Drone:
             "groundspeed_mph": round(groundspeed, 1),
             "wind_speed_mph": round(wind_speed, 1),
             "headwind_mph": round(headwind, 1),
+            "rain_inches_per_hour": round(rain, 3),
             "danger": round(cell_danger, 1),
             "max_danger": round(self.max_danger_encountered, 1),
             "action": action_label,
+            "requested_action": requested_action or action_label,
+            "action_reason": action_reason,
         })
 
         if self.battery_percent <= 0.0:
