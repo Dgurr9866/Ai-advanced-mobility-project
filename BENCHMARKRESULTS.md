@@ -132,6 +132,60 @@ To maintain complete batches and an equal distribution of storm-enabled and stor
 | RL Q-Learning | 96.67% | 90.00% | 93.33% |
 | Baseline | 95.00% | 76.67% | 85.83% |
 
+### Average Peak Danger
+
+| Model | Storms Disabled | Storms Enabled | Overall |
+|:---|---:|---:|---:|
+| Eco Fast | 11.27 | 22.00 | 16.68 |
+| Safe Fast | 10.66 | 27.64 | 19.22 |
+| RL Q-Learning | 11.01 | 28.73 | 19.95 |
+| Physics Fallback | 11.03 | 37.14 | 24.20 |
+| Hybrid ML | 11.03 | 37.14 | 24.20 |
+| Safe Eco | 10.89 | 39.05 | 25.09 |
+| Baseline | 11.17 | 48.45 | 29.97 |
+
+Lower values indicate reduced peak danger exposure.
+Departure failures without recorded danger telemetry are excluded.
+
+### Arrival Rate by Model
+
+| Model | Storms Disabled | Storms Enabled | Overall |
+|:---|---:|---:|---:|
+| Safe Fast | 95.00% | 88.33% | 91.67% |
+| Eco Fast | 95.00% | 88.33% | 91.67% |
+| Physics Fallback | 95.00% | 88.33% | 91.67% |
+| Hybrid ML | 95.00% | 88.33% | 91.67% |
+| Safe Eco | 95.00% | 86.67% | 90.83% |
+| RL Q-Learning | 93.33% | 86.67% | 90.00% |
+| Baseline | 95.00% | 76.67% | 85.83% |
+
+### Flight Outcome Breakdown
+
+| Model | Total Flights | Arrived | Diverted | Departure Failures | In-Flight Crashes |
+|:---|---:|---:|---:|---:|---:|
+| Safe Fast | 120 | 110 | 2 | 3 | 5 |
+| Eco Fast | 120 | 110 | 2 | 3 | 5 |
+| Physics Fallback | 120 | 110 | 2 | 3 | 5 |
+| Hybrid ML | 120 | 110 | 2 | 3 | 5 |
+| Safe Eco | 120 | 109 | 3 | 3 | 5 |
+| RL Q-Learning | 120 | 108 | 4 | 3 | 5 |
+| Baseline | 120 | 103 | 0 | 3 | 14 |
+
+### Operational Efficiency
+
+| Model | Average Arrival Battery | Average Flight Duration (hrs) | Average Reroutes |
+|:---|---:|---:|---:|
+| Safe Fast | 56.63% | 3.78 | 1.20 |
+| Eco Fast | 61.16% | 3.94 | 0.12 |
+| Physics Fallback | 58.49% | 3.80 | 0.19 |
+| Hybrid ML | 58.49% | 3.80 | 0.19 |
+| Safe Eco | 69.75% | 4.54 | 1.52 |
+| RL Q-Learning | 59.65% | 3.69 | 0.48 |
+| Baseline | 58.13% | 3.73 | 0.00 |
+
+Average arrival battery and flight duration are calculated
+using successfully arrived flights only.
+
 ## Results Analysis
 
 ### Overall Performance
