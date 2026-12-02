@@ -17,6 +17,8 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 // FlightOverlay component for rendering flight paths and overlays on the map.
 import { FlightOverlay } from './FlightOverlay'
 
+import { MassSimulationOverlay } from './MassSimulationOverlay'
+
 // Configure MapLibre to use the worker bundled by Vite.
 maplibregl.setWorkerUrl(workerUrl)
 
@@ -335,6 +337,8 @@ function App() {
           timeStepHours={timeStepHours}
           onTimeChange={setTimeStepHours}   // <-- ADD THIS LINE
         />
+        {/* Mass simulation controls and fleet routes */}
+        < MassSimulationOverlay map={mapReady} />
 
         {/* Vertical Side Legend */}
         <div
