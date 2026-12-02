@@ -227,7 +227,7 @@ export function MassSimulationOverlay({ map }: Props) {
           paint: {
             'line-color': ['get', 'color'],
             'line-width': 4,
-            'line-opacity': 0.9,
+            'line-opacity': 0.4,
           },
         })
       }
