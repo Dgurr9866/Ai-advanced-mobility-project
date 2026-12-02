@@ -63,7 +63,7 @@ function App() {
 
   const refreshWeather = async () => {
     try {
-      const res = await fetch(`http://localhost:8000/api/weather/refresh`)
+      const res = await fetch(`/api/weather/refresh`)
       if (!res.ok) throw new Error('Failed to refresh weather')
 
       setTimeStepHours(0) // use your actual time state setter name
@@ -191,7 +191,7 @@ function App() {
     let isCancelled = false
 
     fetch(
-      `http://localhost:8000/api/weather?mode=${weatherMode}&time_step_hours=${timeStepHours}`
+      `/api/weather?mode=${weatherMode}&time_step_hours=${timeStepHours}`
     )
       .then((response) => {
         if (!response.ok) {

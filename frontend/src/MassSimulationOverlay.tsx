@@ -203,7 +203,7 @@ export function MassSimulationOverlay({
       const seed = Math.floor(Math.random() * 1000000000)
 
       const response = await fetch(
-        `http://localhost:8000/api/flight/mass?num_missions=10&seed=${seed}&popup_storm=${popupStorm}`,
+        `/api/flight/mass?num_missions=10&seed=${seed}&popup_storm=${popupStorm}`,
         { method: 'POST' }
       )
 
