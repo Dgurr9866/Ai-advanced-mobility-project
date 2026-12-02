@@ -25,6 +25,7 @@ maplibregl.setWorkerUrl(workerUrl)
 function App() {
   // State variable to track when the map is fully initialized and ready for interaction.
   const [mapReady, setMapReady] = useState<maplibregl.Map | null>(null)
+  const [refreshTick, setRefreshTick] = useState(0)
 
   // Reference to the HTML element that will contain the map.
   const mapContainer = useRef<HTMLDivElement>(null)
@@ -55,6 +56,18 @@ function App() {
   const latestWeatherRef = useRef<maplibregl.GeoJSONSourceSpecification['data'] | null>(null)
   const [weatherMode, setWeatherMode] = useState<'simulated' | 'live'>('simulated')
   const [timeStepHours, setTimeStepHours] = useState<number>(0)
+
+  const refreshWeather = async () => {
+    try {
+      const res = await fetch(`http://localhost:8000/api/weather/refresh`)
+      if (!res.ok) throw new Error('Failed to refresh weather')
+
+      setTimeStepHours(0) // use your actual time state setter name
+      setRefreshTick((t) => t + 1) // forces the weather useEffect to re-fetch even if time was already 0
+    } catch (err) {
+      console.error(err)
+    }
+  }
 
   // variables for route planning
   // goal points are temporarily hardcoded for testing purposes
@@ -249,7 +262,7 @@ function App() {
     return () => {
       isCancelled = true
     }
-  }, [weatherMode, timeStepHours])
+  }, [weatherMode, timeStepHours, refreshTick]) // Re-fetch weather when mode, time step, or refresh tick changes
 
   // handles the route planning api call and updates the map with the new route
   
@@ -320,6 +333,22 @@ function App() {
             onChange={(event) => setTimeStepHours(parseFloat(event.target.value))}
           />
         </label>
+        {/*this it the buttin for refreshing the simulated weather, need to make sure to refresh map too*/ }
+        {weatherMode === 'simulated' && (
+          <button onClick={refreshWeather}style={{
+              backgroundColor: '#2563eb',
+              color: '#fff',
+              border: 'none',
+              borderRadius: '4px',
+              padding: '5px 10px',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}>
+            {/*Refresh weather to show new weather by setting time value to 0 */}
+
+            Refresh Simulated Weather
+          </button>
+        )}
       </div>
 
 
