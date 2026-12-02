@@ -16,6 +16,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 
 // FlightOverlay component for rendering flight paths and overlays on the map.
 import { FlightOverlay } from './FlightOverlay'
+import { FlightHistory } from './FlightHistory'
 
 import { MassSimulationOverlay } from './MassSimulationOverlay'
 
@@ -333,6 +334,7 @@ function App() {
             onChange={(event) => setTimeStepHours(parseFloat(event.target.value))}
           />
         </label>
+        <FlightHistory />
         {/*this it the buttin for refreshing the simulated weather, need to make sure to refresh map too*/ }
         {weatherMode === 'simulated' && (
           <button onClick={refreshWeather}style={{

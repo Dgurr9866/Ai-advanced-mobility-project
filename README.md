@@ -60,6 +60,9 @@ Florida's rapidly evolving convective weather (pop-up thunderstorms, shifting wi
 
 ## Key Features
 
+* **Flight History:** Open **Flight History** in the dashboard toolbar to review saved individual outcomes and mass simulations. Click a mass simulation ID in the table to view that batch. The API exposes paginated results at `GET /api/flight/history` and totals at `GET /api/flight/history/summary`. Both endpoints accept a `simulation_id` filter.
+* **Persistent storage:** Docker Compose saves history in the `flight-history` named volume, which survives container removal and image rebuilds. Removing the volume also removes the history. For local backend runs, the default database is `backend/data/flight_history.sqlite3`. Set `FLIGHT_HISTORY_DB_PATH` to use a different location.
+
 * **Human-in-the-Loop (HITL) Pre-Flight Planner:** Plan routes between major Florida cities with clickable hourly timestamp badges (`+1h`, `+2h`, etc.) to preview future storm positions before approving takeoff.
 * **Live & Simulated Florida Weather:** Toggle between real-time **Open-Meteo** wind/precipitation forecasts and a 3D fractal-noise Florida weather simulator with optional **mid-flight pop-up storms**.
 * **Multi-Model Race Mode:** Launch all 7 models simultaneously with color-coded trails, labeled drone markers, live weather-time synchronization, and adjustable playback speed (`Slow`, `Normal`, `Fast`).

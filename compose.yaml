@@ -10,13 +10,19 @@ services:
 
   backend:
     build: ./backend
+    environment:
+      FLIGHT_HISTORY_DB_PATH: /var/lib/flight-history/flight_history.sqlite3
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
       - ./frontend/public/data:/frontend/public/data:ro #needed for geojsons
+      - flight-history:/var/lib/flight-history
     networks:
       - drone-network
 
 networks:
   drone-network:
     driver: bridge
+
+volumes:
+  flight-history:

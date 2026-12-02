@@ -57,7 +57,6 @@ export function MassSimulationOverlay({ map }: Props) {
 	const animationRef = useRef<number | null>(null)
 	const droneMarkersRef = useRef<Record<number, maplibregl.Marker>>({})
 	const [isAnimating, setIsAnimating] = useState(false)
-	const [speedMs, setSpeedMs] = useState(180)
 	// Stop the animation
 	const stopAnimation = () => {
 		if (animationRef.current !== null) {
@@ -118,7 +117,7 @@ export function MassSimulationOverlay({ map }: Props) {
 		if (flights.length === 0) return
 
 		console.log('Animation flights:', flights.length, flights)
-		const segmentDuration = speedMs
+		const segmentDuration = 180
 		const startTime = performance.now()
 
 		setIsAnimating(true)
