@@ -61,7 +61,7 @@ export function MassSimulationOverlay({ map, onTimeChange }: Props) {
 	const animationRef = useRef<number | null>(null)
 	const droneMarkersRef = useRef<Record<number, maplibregl.Marker>>({})
 	const [isAnimating, setIsAnimating] = useState(false)
-	const [speedMs, setSpeedMs] = useState(180)
+	const [speedMs] = useState(180)
 
   const lastWeatherHourRef = useRef<number>(-1)
 
