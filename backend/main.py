@@ -1,4 +1,8 @@
-from fastapi import FastAPI, HTTPException
+from contextlib import asynccontextmanager
+from typing import Literal
+from uuid import uuid4
+
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from weather_providers import SimulatedFloridaWeather, LiveFloridaWeather
 from florida_map_grid import FloridaAirspaceGrid
@@ -13,6 +17,7 @@ from global_path_planner import RouteConfig, find_safest_route
 #import the flight runner which handles pre-flight planning and step-by-step drone simulation
 # Import the mass simulation function to run multiple drone missions across all models
 from flight_runner import FlightRunner
+from database import flight_history, flight_record
 
 from mass_simulation import run_mass_simulation
 import json
@@ -20,7 +25,13 @@ from pathlib import Path
 import time
 
 
-app = FastAPI(title="Florida Drone Safety Simulator")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    flight_history.initialize()
+    yield
+
+
+app = FastAPI(title="Florida Drone Safety Simulator", lifespan=lifespan)
 
 # Allow the local React frontend to access the API
 app.add_middleware(
@@ -141,14 +152,21 @@ def run_all_flights(
     mode: str = "simulated",
 ):
     provider = _get_weather_provider(mode)
+    weather_source = "live" if isinstance(provider, LiveFloridaWeather) else "simulated"
     try:
-        return flight_runner.run_all_models(
+        result = flight_runner.run_all_models(
             flight_id=flight_id,
             weather_provider=provider,
             popup_storm=popup_storm,
         )
     except (KeyError, ValueError, RuntimeError) as error:
         raise HTTPException(status_code=400, detail=str(error))
+    plan = flight_runner.planned_flights[flight_id]
+    flight_history.record(
+        flight_record(plan, model, drone, weather_source)
+        for model, drone in result["results"].items()
+    )
+    return {**result, "weather_source": weather_source}
 
 @app.get("/api/flight/run")
 def run_flight(
@@ -158,8 +176,9 @@ def run_flight(
     mode: str = "simulated",
 ):
     provider = _get_weather_provider(mode)
+    weather_source = "live" if isinstance(provider, LiveFloridaWeather) else "simulated"
     try:
-        return flight_runner.run_flight(
+        result = flight_runner.run_flight(
             flight_id=flight_id,
             weather_provider=provider,
             model_type=model_type,
@@ -167,6 +186,40 @@ def run_flight(
         )
     except (KeyError, ValueError, RuntimeError) as error:
         raise HTTPException(status_code=400, detail=str(error))
+    plan = flight_runner.planned_flights[flight_id]
+    flight_history.record([flight_record(plan, model_type, result["drone"], weather_source)])
+    return {**result, "weather_source": weather_source}
+
+
+@app.get("/api/flight/history")
+def get_flight_history(
+    limit: int = Query(50, ge=1, le=100),
+    before_id: int | None = Query(None, ge=1),
+    simulation_id: str | None = None,
+):
+    return flight_history.list_flights(limit, before_id, simulation_id)
+
+
+@app.get("/api/flight/history/summary")
+def get_flight_history_summary(simulation_id: str | None = None):
+    return flight_history.summary(simulation_id)
+
+
+@app.get("/api/flight/history/dashboard")
+def get_flight_history_dashboard(
+    view: Literal["all", "crashes", "best", "aborted", "mass", "analytics"] = "all",
+    sort: str = "",
+    descending: bool = True,
+    page: int = Query(1, ge=1, le=1000000),
+    limit: int = Query(25, ge=1, le=100),
+    simulation_id: str | None = None,
+    safety: float = Query(60, gt=0, le=100),
+    energy: float = Query(25, gt=0, le=100),
+    route: float = Query(15, gt=0, le=100),
+):
+    if not safety > energy > route:
+        raise HTTPException(status_code=422, detail="Weights must satisfy safety > energy > route.")
+    return flight_history.dashboard(view, sort, descending, page, limit, simulation_id, (safety, energy, route))
 
 @app.get("/")
 def home():
@@ -248,9 +301,6 @@ def get_planned_route(
         raise HTTPException(status_code=400, detail=str(error))
 
 # Runs 10 random drone missions across all 7 models when requested by the frontend
-# @app.post("/api/flight/mass")
-mass_sim_weather = None
-
 @app.post("/api/flight/mass")
 def run_mass_sim_endpoint(
     num_missions: int = 10,
@@ -258,23 +308,38 @@ def run_mass_sim_endpoint(
     mode: str = "simulated",
     popup_storm: bool = False,
 ):
-    cities = get_major_cities()
-    
     global mass_sim_weather
     provider = _get_weather_provider(mode)
-    output = run_mass_simulation(
-        runner=flight_runner,
-        weather_provider=provider,
-        cities=cities,
-        num_missions=num_missions,
-        seed=seed,
-        popup_storm=popup_storm,
+    weather_source = "live" if isinstance(provider, LiveFloridaWeather) else "simulated"
+    try:
+        output = run_mass_simulation(
+            runner=flight_runner,
+            weather_provider=provider,
+            cities=get_major_cities(),
+            num_missions=num_missions,
+            seed=seed,
+            popup_storm=popup_storm,
+        )
+    except (ValueError, RuntimeError, KeyError) as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    results = output["results"]
+    simulation_id = str(uuid4())
+    flight_history.record(
+        flight_record(
+            mission, model, drone, weather_source,
+            simulation_id=simulation_id,
+            mission_number=mission["mission_number"],
+            origin=mission["origin"],
+            destination=mission["destination"],
+        )
+        for mission in results
+        for model, drone in mission.get("models", {}).items()
     )
     mass_sim_weather = output["saved_weather"]
-
-    # Clear any old cached mass_sim weather frames
+    # Drop cached frames from the previous snapshot.
     for key in list(weather_grid_cache.keys()):
         if key[0] == "mass_sim":
             del weather_grid_cache[key]
 
-    return {"results": output["results"]}
+    return {"simulation_id": simulation_id, "results": results}

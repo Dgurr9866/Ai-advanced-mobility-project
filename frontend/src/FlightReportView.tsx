@@ -2,6 +2,8 @@
 interface FlightReportViewProps {
   startCity: string
   goalCity: string
+  plannedArrivalBattery: number
+  weatherSource?: 'live' | 'simulated'
   results: Record<string, any>
   modelStyles: Record<string, { label: string; color: string }>
   onBack: () => void
@@ -10,11 +12,15 @@ interface FlightReportViewProps {
 export function FlightReportView({
   startCity,
   goalCity,
+  plannedArrivalBattery,
+  weatherSource,
   results,
   modelStyles,
   onBack,
 }: FlightReportViewProps) {
   const entries = Object.entries(results)
+  const popupStormInjected = entries.some(([, data]) => data.popup_storm_injected === true)
+  const hasStormMetadata = entries.every(([, data]) => typeof data.popup_storm_injected === 'boolean')
 
   // Compute task winners among models that didn't crash
   const survivors = entries.filter(([, d]) => d.status !== 'CRASHED')
@@ -24,8 +30,8 @@ export function FlightReportView({
     ? [...survivors].sort((a, b) => a[1].max_danger_encountered - b[1].max_danger_encountered)[0]
     : null
 
-  const mostEfficient = survivors.length
-    ? [...survivors].sort((a, b) => b[1].battery_percent - a[1].battery_percent)[0]
+  const mostEfficient = arrivals.length
+    ? [...arrivals].sort((a, b) => b[1].battery_percent - a[1].battery_percent)[0]
     : null
 
   const fastest = arrivals.length
@@ -35,17 +41,18 @@ export function FlightReportView({
   // Extract only the moments where a model changed its decision
   const getKeyDecisions = (telemetryLog: any[] = []) => {
     const events: any[] = []
-    let lastAction = ''
+    let lastDecision = ''
     for (const step of telemetryLog) {
-      if (step.action && step.action !== lastAction) {
+      const decision = [step.requested_action, step.action, step.action_reason].join('|')
+      if (step.action && decision !== lastDecision) {
         events.push(step)
-        lastAction = step.action
+        lastDecision = decision
       }
     }
     return events
   }
 
-  // Count how many times each action was chosen
+  // Count executed actions from the recorded simulation steps.
   const getActionCounts = (telemetryLog: any[] = []) => {
     const counts: Record<string, number> = {}
     for (const step of telemetryLog) {
@@ -84,7 +91,8 @@ export function FlightReportView({
             AI Mission Debrief: {startCity} → {goalCity}
           </h1>
           <div style={{ color: '#94a3b8', fontSize: '13px', marginTop: '4px' }}>
-            Side-by-side decision audit and task recommendations across all models
+            {weatherSource === 'live' ? 'Live forecast' : weatherSource === 'simulated' ? 'Simulated weather' : 'Weather source unavailable'}
+            {hasStormMetadata && (popupStormInjected ? ' · Pop-up storm injected' : ' · No pop-up storm')}
           </div>
         </div>
 
@@ -122,9 +130,9 @@ export function FlightReportView({
             accent: '#10b981',
           },
           {
-            title: 'Best for Range (Most Battery Left)',
+            title: 'Most Battery at Destination',
             winner: mostEfficient,
-            stat: mostEfficient ? `Remaining: ${mostEfficient[1].battery_percent}%` : 'No survivors',
+            stat: mostEfficient ? `Remaining: ${mostEfficient[1].battery_percent}%` : 'No arrivals',
             accent: '#a855f7',
           },
           {
@@ -174,10 +182,12 @@ export function FlightReportView({
             <tr style={{ backgroundColor: '#334155', textAlign: 'left' }}>
               <th style={{ padding: '10px 12px' }}>Model</th>
               <th style={{ padding: '10px 12px' }}>Outcome</th>
-              <th style={{ padding: '10px 12px' }}>Battery Left</th>
+              <th style={{ padding: '10px 12px' }}>Planned Arrival Battery</th>
+              <th style={{ padding: '10px 12px' }}>Actual Battery</th>
+              <th style={{ padding: '10px 12px' }}>Difference (pp)</th>
               <th style={{ padding: '10px 12px' }}>Peak Danger</th>
               <th style={{ padding: '10px 12px' }}>Flight Time</th>
-              <th style={{ padding: '10px 12px' }}>Reroutes</th>
+              <th style={{ padding: '10px 12px' }}>Applied Reroutes</th>
               <th style={{ padding: '10px 12px' }}>Reason</th>
             </tr>
           </thead>
@@ -185,6 +195,7 @@ export function FlightReportView({
             {entries.map(([key, data]) => {
               const style = modelStyles[key] || { label: key, color: '#2563eb' }
               const counts = getActionCounts(data.telemetry_log)
+              const batteryDelta = (data.battery_percent - plannedArrivalBattery).toFixed(1)
               return (
                 <tr key={key} style={{ borderTop: '1px solid #334155' }}>
                   <td style={{ padding: '10px 12px', fontWeight: 700, color: style.color }}>
@@ -204,7 +215,13 @@ export function FlightReportView({
                       {data.status}
                     </span>
                   </td>
-                  <td style={{ padding: '10px 12px' }}>{data.battery_percent}%</td>
+                  <td style={{ padding: '10px 12px' }}>{plannedArrivalBattery}%</td>
+                  <td style={{ padding: '10px 12px' }}>
+                    {data.battery_percent}%{data.status === 'DIVERTED' ? ' at diversion' : ''}
+                  </td>
+                  <td style={{ padding: '10px 12px' }}>
+                    {data.status === 'ARRIVED' ? `${Number(batteryDelta) > 0 ? '+' : ''}${batteryDelta}` : '—'}
+                  </td>
                   <td style={{ padding: '10px 12px' }}>{data.max_danger_encountered}</td>
                   <td style={{ padding: '10px 12px' }}>{data.sim_time_hours}h</td>
                   <td style={{ padding: '10px 12px' }}>{counts['REROUTE_ASTAR'] || 0}</td>
@@ -277,9 +294,14 @@ export function FlightReportView({
                     }}
                   >
                     <span style={{ color: '#93c5fd' }}>t=+{ev.time_hours}h</span> →{' '}
-                    <b>{ev.action}</b>{' '}
+                    {ev.requested_action && ev.requested_action !== ev.action && (
+                      <span>Requested <b>{ev.requested_action}</b> → </span>
+                    )}
+                    <b>{ev.action}</b>{ev.action_reason ? ` (${ev.action_reason})` : ''}{' '}
                     <span style={{ color: '#94a3b8' }}>
-                      (Bat: {ev.battery_percent}%, Dng: {ev.danger ?? 0})
+                      (Battery {ev.battery_percent}%, danger {ev.danger ?? '—'}
+                      {ev.headwind_mph != null && `, headwind ${ev.headwind_mph} mph`}
+                      {ev.rain_inches_per_hour != null && `, rain ${ev.rain_inches_per_hour} in/hr`})
                     </span>
                   </div>
                 ))}

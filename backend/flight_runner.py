@@ -65,7 +65,9 @@ class FlightRunner:
             sim_time_hours=time_step_hours,
         )
         distance_miles = route_geojson["properties"]["distance_miles"]
-        est_burn = preview_drone.estimate_battery_burn(distance_miles)
+        est_burn = preview_drone.estimate_route_battery_burn(
+            route_geojson["geometry"]["coordinates"], weather_provider
+        )
 
         flight_id = str(uuid.uuid4())[:8]
         plan = {
@@ -135,10 +137,15 @@ class FlightRunner:
         waypoints = list(plan["route_geojson"]["geometry"]["coordinates"])
 
         # Spawn an unforecasted storm mid-route so adaptive models must react
-        if not preserve_popup_storms:
+        if preserve_popup_storms:
+            storm_injected = any(
+                storm.get("is_popup", False) for storm in getattr(weather_provider, "storms", [])
+            )
+        else:
             if hasattr(weather_provider, "clear_popup_storms"):
                 weather_provider.clear_popup_storms()
-            if popup_storm and hasattr(weather_provider, "add_popup_storm") and len(waypoints) > 6:
+            storm_injected = popup_storm and hasattr(weather_provider, "add_popup_storm") and len(waypoints) > 6
+            if storm_injected:
                 mid_idx = int(len(waypoints) * 0.45)
                 mid_lon, mid_lat = waypoints[mid_idx]
                 est_hours = plan["route_geojson"]["properties"]["estimated_flight_hours"]
@@ -173,7 +180,11 @@ class FlightRunner:
             if policy is not None and not diverting:
                 action = policy.decide(drone, waypoints[waypoint_idx:], self.grid, weather_provider)
 
+            requested_action = action
+            action_reason = ""
             if action == "REROUTE_ASTAR" and reroute_cooldown == 0 and reroutes_used < 10:
+                reroutes_used += 1
+                reroute_cooldown = 16
                 try:
                     reroute_weights = {"safe_eco": 3.2, "safe_fast": 3.2, "eco_fast": 0.8}
                     new_route = find_safest_route(
@@ -189,12 +200,13 @@ class FlightRunner:
                     )
                     waypoints = new_route["geometry"]["coordinates"]
                     waypoint_idx = 1
-                    reroute_cooldown = 16
-                    reroutes_used += 1
                 except RuntimeError:
                     action = "CONSERVE_BATTERY"
-                    reroute_cooldown = 16
-                    reroutes_used += 1
+                    action_reason = "No reroute found"
+
+            elif action == "REROUTE_ASTAR":
+                action = "CONTINUE"
+                action_reason = "Reroute limit reached" if reroutes_used >= 10 else "Reroute cooldown"
 
             elif action == "DIVERT_HUB" and not diverting:
                 _, hub_coords = find_nearest_hub(drone.longitude, drone.latitude)
@@ -204,6 +216,7 @@ class FlightRunner:
                 # Never fly past the destination to chase a farther diversion hub
                 if dist_to_goal <= dist_to_hub:
                     action = "CONSERVE_BATTERY"
+                    action_reason = "Destination is at least as close as the diversion hub"
                 else:
                     try:
                         divert_route = find_safest_route(
@@ -221,6 +234,7 @@ class FlightRunner:
                         diverting = True
                     except RuntimeError:
                         action = "CONSERVE_BATTERY"
+                        action_reason = "No route to the diversion hub"
 
             curr_idx = self.grid.snap_coordinate_to_grid(drone.longitude, drone.latitude)
             cell_danger = (
@@ -240,6 +254,8 @@ class FlightRunner:
                 speed_multiplier=speed_mult,
                 action_label=action,
                 cell_danger=cell_danger,
+                requested_action=requested_action,
+                action_reason=action_reason,
             )
             if reached:
                 waypoint_idx += 1
@@ -250,5 +266,5 @@ class FlightRunner:
             "flight_id": flight_id,
             "model_type": model_type,
             "route_geojson": plan["route_geojson"],
-            "drone": drone.to_dict(),
+            "drone": {**drone.to_dict(), "popup_storm_injected": storm_injected},
         }

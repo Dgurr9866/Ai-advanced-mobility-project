@@ -58,7 +58,7 @@ def main():
                 cities[name] = [lon, lat]
 
     # Run one mission first to test all seven models.
-    results = run_mass_simulation(
+    output = run_mass_simulation(
         runner=runner,
         weather_provider=weather,
         cities=cities,
@@ -66,6 +66,7 @@ def main():
         seed=42,
         popup_storm=False,
     )
+    results = output["results"]
 
     # Display how many missions and models were tested.
     successful = [

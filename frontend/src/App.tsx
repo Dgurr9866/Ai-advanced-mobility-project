@@ -16,6 +16,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 
 // FlightOverlay component for rendering flight paths and overlays on the map.
 import { FlightOverlay } from './FlightOverlay'
+import { FlightHistory } from './FlightHistory'
 
 import { MassSimulationOverlay } from './MassSimulationOverlay'
 
@@ -150,7 +151,7 @@ function App() {
           'fill-antialias': false,
         },
       })
-    
+
       // Register Florida's geographical boundary data.
       map.addSource('florida', {
         type: 'geojson',
@@ -277,7 +278,7 @@ function App() {
             onChange={(event) => setTimeStepHours(parseFloat(event.target.value))}
           />
         </label>
-
+        <FlightHistory />
         {weatherMode === 'simulated' && (
           <button
             onClick={refreshWeather}

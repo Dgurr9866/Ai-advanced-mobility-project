@@ -1,0 +1,154 @@
+.flight-history {
+  box-sizing: border-box;
+  width: min(1320px, 95vw);
+  max-height: 90vh;
+  padding: clamp(12px, 2vw, 26px);
+  color: #f8fafc;
+  background: #0f172a;
+  border: 1px solid #475569;
+  border-radius: 10px;
+}
+
+.flight-history::backdrop {
+  background: #020617bb;
+}
+
+.flight-history header,
+.flight-history nav,
+.flight-history-score form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.flight-history header {
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.flight-history h2,
+.flight-history h3 {
+  margin: 0;
+}
+
+.flight-history p {
+  color: #cbd5e1;
+}
+
+.flight-history button,
+.flight-history input {
+  color: inherit;
+  background: #1e293b;
+  border: 1px solid #475569;
+  border-radius: 5px;
+  padding: 5px 9px;
+}
+
+.flight-history button:not(:disabled),
+.flight-history summary {
+  cursor: pointer;
+}
+
+.flight-history button:disabled {
+  opacity: 0.55;
+}
+
+.flight-history-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #475569;
+  padding-bottom: 8px;
+  margin-bottom: 16px;
+}
+
+.flight-history-tabs [aria-selected='true'] {
+  color: #fff;
+  background: #1d4ed8;
+  border-color: #60a5fa;
+}
+
+.flight-history-scroll {
+  overflow-x: auto;
+}
+
+.flight-history table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+
+.flight-history th,
+.flight-history td {
+  border-bottom: 1px solid #334155;
+  padding: 8px 10px;
+}
+
+.flight-history thead {
+  background: #1e293b;
+  color: #e2e8f0;
+}
+
+.flight-history th button {
+  padding: 0;
+  border: 0;
+  text-align: left;
+  font-weight: 700;
+}
+
+.flight-history th[aria-sort] button {
+  color: #93c5fd;
+}
+
+.flight-history-details {
+  background: #17233a;
+}
+
+.flight-history-details dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.flight-history-details dt {
+  color: #cbd5e1;
+}
+
+.flight-history-details dd {
+  margin: 3px 0 0;
+}
+
+.flight-history-score {
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 10px;
+  margin-bottom: 16px;
+}
+
+.flight-history-score input {
+  width: 4.5em;
+}
+
+.flight-history-crashes {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+  max-width: 32rem;
+}
+
+.flight-history-crashes li div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.flight-history-crashes meter {
+  width: 100%;
+}
+
+.flight-history nav {
+  margin-top: 16px;
+}
