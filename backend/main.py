@@ -51,8 +51,11 @@ airspace_grid = FloridaAirspaceGrid(
 simulated_weather = SimulatedFloridaWeather.generate_random_scenario(num_storms=6)
 live_weather = None
 live_weather_fetched_at = 0.0
+mass_sim_weather = None  # Store the weather used for the last mass simulation run
 
 def _get_weather_provider(mode: str):
+    if mode == "mass_sim" and mass_sim_weather is not None:
+        return mass_sim_weather
     global live_weather, live_weather_fetched_at
     if mode == "live":
         is_stale = (time.time() - live_weather_fetched_at) > 900  # 15 minutes
@@ -245,28 +248,33 @@ def get_planned_route(
         raise HTTPException(status_code=400, detail=str(error))
 
 # Runs 10 random drone missions across all 7 models when requested by the frontend
+# @app.post("/api/flight/mass")
+mass_sim_weather = None
+
 @app.post("/api/flight/mass")
-def run_mass_flights(
+def run_mass_sim_endpoint(
     num_missions: int = 10,
     seed: int = 42,
-    popup_storm: bool = True,
+    mode: str = "simulated",
+    popup_storm: bool = False,
 ):
-    # Reuse the same Florida cities as the Flight Planner
     cities = get_major_cities()
+    
+    global mass_sim_weather
+    provider = _get_weather_provider(mode)
+    output = run_mass_simulation(
+        runner=flight_runner,
+        weather_provider=provider,
+        cities=cities,
+        num_missions=num_missions,
+        seed=seed,
+        popup_storm=popup_storm,
+    )
+    mass_sim_weather = output["saved_weather"]
 
-    try:
-        # Execute all 7 models for each randomly generated mission
-        results = run_mass_simulation(
-            runner=flight_runner,
-            weather_provider=_get_weather_provider("simulated"),
-            cities=cities,
-            num_missions=num_missions,
-            seed=seed,
-            popup_storm=popup_storm,
-        )
+    # Clear any old cached mass_sim weather frames
+    for key in list(weather_grid_cache.keys()):
+        if key[0] == "mass_sim":
+            del weather_grid_cache[key]
 
-        # Return simulation results to the frontend
-        return {"results": results}
-
-    except (ValueError, RuntimeError, KeyError) as error:
-        raise HTTPException(status_code=400, detail=str(error))
+    return {"results": output["results"]}

@@ -89,6 +89,7 @@ class FlightRunner:
         flight_id: str,
         weather_provider,
         popup_storm: bool = False,
+        preserve_popup_storms: bool = False,
     ) -> dict:
         """Runs Baseline, Physics Backup, Hybrid ML, and RL Q-Learning on the same flight."""
         model_names = (
@@ -107,6 +108,7 @@ class FlightRunner:
                 weather_provider=weather_provider,
                 model_type=name,
                 popup_storm=popup_storm,
+                preserve_popup_storms=preserve_popup_storms,
             )
             results[name] = sim["drone"]
 
@@ -122,6 +124,7 @@ class FlightRunner:
         weather_provider,
         model_type: str = "baseline",
         popup_storm: bool = False,
+        preserve_popup_storms: bool = False,
         max_steps: int = 500,
     ) -> dict:
         """Flies a Drone step-by-step, optionally adapting with ML or RL."""
@@ -132,14 +135,15 @@ class FlightRunner:
         waypoints = list(plan["route_geojson"]["geometry"]["coordinates"])
 
         # Spawn an unforecasted storm mid-route so adaptive models must react
-        if hasattr(weather_provider, "clear_popup_storms"):
-            weather_provider.clear_popup_storms()
-        if popup_storm and hasattr(weather_provider, "add_popup_storm") and len(waypoints) > 6:
-            mid_idx = int(len(waypoints) * 0.45)
-            mid_lon, mid_lat = waypoints[mid_idx]
-            est_hours = plan["route_geojson"]["properties"]["estimated_flight_hours"]
-            spawn_t = max(0.5, round(est_hours * 0.30, 1))
-            weather_provider.add_popup_storm(mid_lon, mid_lat, spawn_time_hours=spawn_t)
+        if not preserve_popup_storms:
+            if hasattr(weather_provider, "clear_popup_storms"):
+                weather_provider.clear_popup_storms()
+            if popup_storm and hasattr(weather_provider, "add_popup_storm") and len(waypoints) > 6:
+                mid_idx = int(len(waypoints) * 0.45)
+                mid_lon, mid_lat = waypoints[mid_idx]
+                est_hours = plan["route_geojson"]["properties"]["estimated_flight_hours"]
+                spawn_t = max(0.5, round(est_hours * 0.30, 1))
+                weather_provider.add_popup_storm(mid_lon, mid_lat, spawn_time_hours=spawn_t)
 
         goal = tuple(plan["goal"])
         drone = Drone(

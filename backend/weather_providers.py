@@ -111,7 +111,7 @@ class SimulatedFloridaWeather(BaseWeatherProvider):
 
     def add_popup_storm(self, lon: float, lat: float, spawn_time_hours: float):
         """Spawns an unforecasted storm cell that forms mid-flight."""
-        self.clear_popup_storms()
+        # Delete self.clear_popup_storms() here — flight_runner.py already clears them for single flights
         self.storms.append({
             "start_longitude": lon,
             "start_latitude": lat,
