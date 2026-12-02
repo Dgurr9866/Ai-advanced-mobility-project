@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query
@@ -61,8 +62,11 @@ airspace_grid = FloridaAirspaceGrid(
 simulated_weather = SimulatedFloridaWeather.generate_random_scenario(num_storms=6)
 live_weather = None
 live_weather_fetched_at = 0.0
+mass_sim_weather = None  # Store the weather used for the last mass simulation run
 
 def _get_weather_provider(mode: str):
+    if mode == "mass_sim" and mass_sim_weather is not None:
+        return mass_sim_weather
     global live_weather, live_weather_fetched_at
     if mode == "live":
         is_stale = (time.time() - live_weather_fetched_at) > 900  # 15 minutes
@@ -200,6 +204,23 @@ def get_flight_history(
 def get_flight_history_summary(simulation_id: str | None = None):
     return flight_history.summary(simulation_id)
 
+
+@app.get("/api/flight/history/dashboard")
+def get_flight_history_dashboard(
+    view: Literal["all", "crashes", "best", "aborted", "mass", "analytics"] = "all",
+    sort: str = "",
+    descending: bool = True,
+    page: int = Query(1, ge=1, le=1000000),
+    limit: int = Query(25, ge=1, le=100),
+    simulation_id: str | None = None,
+    safety: float = Query(60, gt=0, le=100),
+    energy: float = Query(25, gt=0, le=100),
+    route: float = Query(15, gt=0, le=100),
+):
+    if not safety > energy > route:
+        raise HTTPException(status_code=422, detail="Weights must satisfy safety > energy > route.")
+    return flight_history.dashboard(view, sort, descending, page, limit, simulation_id, (safety, energy, route))
+
 @app.get("/")
 def home():
     return {
@@ -281,32 +302,32 @@ def get_planned_route(
 
 # Runs 10 random drone missions across all 7 models when requested by the frontend
 @app.post("/api/flight/mass")
-def run_mass_flights(
+def run_mass_sim_endpoint(
     num_missions: int = 10,
     seed: int = 42,
-    popup_storm: bool = True,
+    mode: str = "simulated",
+    popup_storm: bool = False,
 ):
-    # Reuse the same Florida cities as the Flight Planner
-    cities = get_major_cities()
-
+    global mass_sim_weather
+    provider = _get_weather_provider(mode)
+    weather_source = "live" if isinstance(provider, LiveFloridaWeather) else "simulated"
     try:
-        # Execute all 7 models for each randomly generated mission
-        results = run_mass_simulation(
+        output = run_mass_simulation(
             runner=flight_runner,
-            weather_provider=_get_weather_provider("simulated"),
-            cities=cities,
+            weather_provider=provider,
+            cities=get_major_cities(),
             num_missions=num_missions,
             seed=seed,
             popup_storm=popup_storm,
         )
-
     except (ValueError, RuntimeError, KeyError) as error:
         raise HTTPException(status_code=400, detail=str(error))
 
+    results = output["results"]
     simulation_id = str(uuid4())
     flight_history.record(
         flight_record(
-            mission, model, drone, "simulated",
+            mission, model, drone, weather_source,
             simulation_id=simulation_id,
             mission_number=mission["mission_number"],
             origin=mission["origin"],
@@ -315,4 +336,10 @@ def run_mass_flights(
         for mission in results
         for model, drone in mission.get("models", {}).items()
     )
+    mass_sim_weather = output["saved_weather"]
+    # Drop cached frames from the previous snapshot.
+    for key in list(weather_grid_cache.keys()):
+        if key[0] == "mass_sim":
+            del weather_grid_cache[key]
+
     return {"simulation_id": simulation_id, "results": results}

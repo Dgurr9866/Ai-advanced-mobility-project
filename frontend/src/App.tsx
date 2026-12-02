@@ -27,7 +27,6 @@ function App() {
   // State variable to track when the map is fully initialized and ready for interaction.
   const [mapReady, setMapReady] = useState<maplibregl.Map | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
-
   // Controls which flight simulation mode is active.
   const [simulationMode, setSimulationMode] = useState<'single' | 'mass'>('single')
 
@@ -58,7 +57,8 @@ function App() {
   // used for weather
   const mapInstance = useRef<maplibregl.Map | null>(null)
   const latestWeatherRef = useRef<maplibregl.GeoJSONSourceSpecification['data'] | null>(null)
-  const [weatherMode, setWeatherMode] = useState<'simulated' | 'live'>('simulated')
+  const [weatherMode, setWeatherMode] = useState<'simulated' | 'live' | 'mass_sim'>('simulated')
+  const [isSimBusy, setIsSimBusy] = useState(false)
   const [timeStepHours, setTimeStepHours] = useState<number>(0)
 
   const refreshWeather = async () => {
@@ -72,14 +72,6 @@ function App() {
       console.error(err)
     }
   }
-
-  // variables for route planning
-  // goal points are temporarily hardcoded for testing purposes
-
-  // const [startPoint, setStartPoint] = useState<[number, number]>([-81.3792, 28.5383]) // Orlando
-  // const [goalPoint, setGoalPoint] = useState<[number, number]>([-82.4572, 27.9506])   // Tampa
-  // const [clickTarget, setClickTarget] = useState<'start' | 'goal'>('goal')
-  // const [routeStats, setRouteStats] = useState<{ distance_miles?: number; max_danger?: number } | null>(null)
 
   // Initialize the map after the component has mounted.
   useEffect(() => {
@@ -159,40 +151,6 @@ function App() {
           'fill-antialias': false,
         },
       })
-      
-      //was testing for drawing the test route
-
-      // fetch('http://localhost:8000/routes/test')
-      // .then(response => {
-      //   if (!response.ok) {
-      //     throw new Error('Failed to fetch route')
-      //   }
-      //   return response.json()
-      // })
-      // .then(route => {
-
-      //   // Add the route data to MapLibre
-      // map.addSource('test-route', {
-      //   type: 'geojson',
-      //   data: route
-      // })
-
-      // // Draw the route as a red line
-      // map.addLayer({
-      //   id: 'test-route-line',
-      //   type: 'line',
-      //   source: 'test-route',
-      //   paint: {
-      //     'line-color': '#FF0000',
-      //     'line-width': 4
-      //   }
-      // })
-
-      //   console.log('Drone route loaded:', route)
-      // })
-      // .catch(error => {
-      //   console.error('Error loading drone route:', error)
-      // })
 
       // Register Florida's geographical boundary data.
       map.addSource('florida', {
@@ -268,60 +226,29 @@ function App() {
     }
   }, [weatherMode, timeStepHours, refreshTick]) // Re-fetch weather when mode, time step, or refresh tick changes
 
-  // handles the route planning api call and updates the map with the new route
-  
-  // useEffect(() => {
-  //   const controller = new AbortController()
-  //   const params = new URLSearchParams({
-  //     start_lon: String(startPoint[0]),
-  //     start_lat: String(startPoint[1]),
-  //     goal_lon: String(goalPoint[0]),
-  //     goal_lat: String(goalPoint[1]),
-  //     mode: weatherMode,
-  //     time_step_hours: String(timeStepHours),
-  //   })
-
-  //   fetch(`http://localhost:8000/api/route?${params.toString()}`, {
-  //     signal: controller.signal,
-  //   })
-  //     .then((res) => res.json())
-  //     .then((routeFeature) => {
-  //       if (routeFeature?.geometry) {
-  //         setRouteStats(routeFeature.properties)
-  //         const source = mapInstance.current?.getSource('planned-route') as
-  //           | maplibregl.GeoJSONSource
-  //           | undefined
-  //         if (source) {
-  //           source.setData(routeFeature)
-  //         }
-  //       }
-  //     })
-  //     .catch((err) => {
-  //       if ((err as Error).name !== 'AbortError') {
-  //         console.error('Route error:', err)
-  //       }
-  //     })
-
-  //   return () => controller.abort()
-  // }, [startPoint, goalPoint, weatherMode, timeStepHours])
-
-  // Render the HTML container for the map.
-  // extra stuff for weather
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100vw' }}>
-      <div style={{ display: 'flex', gap: '16px', padding: '10px', backgroundColor: '#1e293b', color: '#fff' }}>
+      <div style={{ display: 'flex', gap: '16px', padding: '10px', backgroundColor: '#1e293b', color: '#fff', alignItems: 'center' }}>
         {/* Simulation mode selector */}
         <select
           value={simulationMode}
-          onChange={(event) =>
-            setSimulationMode(event.target.value as 'single' | 'mass')
-          }
+          disabled={isSimBusy}
+          onChange={(event) => {
+            const nextMode = event.target.value as 'single' | 'mass'
+            setSimulationMode(nextMode)
+            // Switch off the mass sim weather snapshot when returning to single flight
+            if (nextMode === 'single' && weatherMode === 'mass_sim') {
+              setWeatherMode('simulated')
+            }
+          }}
         >
           <option value="single">Single Flight</option>
           <option value="mass">Mass Simulation</option>
         </select>
+
         <select
           value={weatherMode}
+          disabled={isSimBusy}
           onChange={(event) => {
             const source = mapInstance.current?.getSource('weather-grid') as
               | maplibregl.GeoJSONSource
@@ -329,11 +256,14 @@ function App() {
             if (source) {
               source.setData({ type: 'FeatureCollection', features: [] })
             }
-            setWeatherMode(event.target.value as 'simulated' | 'live')
+            setWeatherMode(event.target.value as 'simulated' | 'live' | 'mass_sim')
           }}
         >
           <option value="simulated">Simulated Storms</option>
           <option value="live">Live Forecast</option>
+          {simulationMode === 'mass' && (
+            <option value="mass_sim">Mass Sim Snapshot</option>
+          )}
         </select>
 
         <label>
@@ -341,53 +271,66 @@ function App() {
           <input
             type="range"
             min={0}
-            max={6}
+            max={12}
             step={0.5}
+            disabled={isSimBusy}
             value={timeStepHours}
             onChange={(event) => setTimeStepHours(parseFloat(event.target.value))}
           />
         </label>
         <FlightHistory />
-        {/*this it the buttin for refreshing the simulated weather, need to make sure to refresh map too*/ }
         {weatherMode === 'simulated' && (
-          <button onClick={refreshWeather}style={{
-              backgroundColor: '#2563eb',
+          <button
+            onClick={refreshWeather}
+            disabled={isSimBusy}
+            style={{
+              backgroundColor: isSimBusy ? '#475569' : '#2563eb',
               color: '#fff',
               border: 'none',
               borderRadius: '4px',
               padding: '5px 10px',
               fontWeight: 600,
-              cursor: 'pointer',
-            }}>
-            {/*Refresh weather to show new weather by setting time value to 0 */}
-
+              cursor: isSimBusy ? 'not-allowed' : 'pointer',
+            }}
+          >
             Refresh Simulated Weather
           </button>
         )}
       </div>
 
-
-        {/*renders the map and legend*/}
-        <div style={{ position: 'relative', flex: 1, minHeight: 0, width: '100%' }}>
+      {/* Renders the map and legend */}
+      <div style={{ position: 'relative', flex: 1, minHeight: 0, width: '100%' }}>
         <div
           ref={mapContainer}
           style={{ position: 'absolute', inset: 0 }}
         />
+
         {/* Mass simulation controls and fleet routes */}
         {simulationMode === 'mass' && (
-        <MassSimulationOverlay
-          map={mapReady}
-          onTimeChange={setTimeStepHours}
-        />)}
-        {/* Render only the selected simulation mode */}
+          <MassSimulationOverlay
+            map={mapReady}
+            onTimeChange={setTimeStepHours}
+            onUseMassWeather={() => {
+              setWeatherMode('mass_sim')
+              setRefreshTick((t) => t + 1)
+            }}
+            isBusy={isSimBusy}
+            onBusyChange={setIsSimBusy}
+          />
+        )}
+
+        {/* Single flight overlay */}
         {simulationMode === 'single' && (
           <FlightOverlay
             map={mapReady}
-            weatherMode={weatherMode}
+            weatherMode={weatherMode === 'mass_sim' ? 'simulated' : weatherMode}
             timeStepHours={timeStepHours}
             onTimeChange={setTimeStepHours}
+            isBusy={isSimBusy}
+            onBusyChange={setIsSimBusy}
           />
         )}
+
         {/* Vertical Side Legend */}
         <div
           style={{
@@ -409,7 +352,6 @@ function App() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'stretch', gap: '10px' }}>
-            {/* Vertical Continuous Gradient Bar */}
             <div
               style={{
                 width: '12px',
@@ -418,7 +360,6 @@ function App() {
               }}
             />
 
-            {/* Name & Value Labels */}
             <div
               style={{
                 display: 'flex',
@@ -436,7 +377,6 @@ function App() {
           </div>
         </div>
       </div>
-      
     </div>
   )
 }

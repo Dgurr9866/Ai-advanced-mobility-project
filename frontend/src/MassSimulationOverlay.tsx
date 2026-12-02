@@ -1,7 +1,6 @@
-
+import { MassSimulationReport } from './MassSimulationReport'
 import { useEffect, useRef, useState } from 'react'
 import * as maplibregl from 'maplibre-gl'
-
 
 // Reuse the same model identifiers as FlightOverlay.tsx.
 const MODELS = {
@@ -47,71 +46,70 @@ type Mission = {
 type Props = {
   map: maplibregl.Map | null
   onTimeChange: (hours: number) => void
+  onUseMassWeather: () => void
+  isBusy: boolean
+  onBusyChange: (busy: boolean) => void
 }
 
-export function MassSimulationOverlay({ map, onTimeChange }: Props) {
+export function MassSimulationOverlay({
+  map,
+  onTimeChange,
+  onUseMassWeather,
+  isBusy,
+  onBusyChange,
+}: Props) {
   const [missions, setMissions] = useState<Mission[]>([])
   const [model, setModel] = useState('baseline')
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
+	// Controls whether the simulation report is visible.
+	const [showReport, setShowReport] = useState(false)
 
   const [popupStorm, setPopupStorm] = useState(true)
-	
-	// Store the animation timer and drone markers
-	const animationRef = useRef<number | null>(null)
-	const droneMarkersRef = useRef<Record<number, maplibregl.Marker>>({})
-	const [isAnimating, setIsAnimating] = useState(false)
-	const [speedMs] = useState(180)
 
+  const animationRef = useRef<number | null>(null)
+  const droneMarkersRef = useRef<Record<number, maplibregl.Marker>>({})
+  const [isAnimating, setIsAnimating] = useState(false)
+  const [speedMs] = useState(180)
   const lastWeatherHourRef = useRef<number>(-1)
 
-	// Stop the animation
-	const stopAnimation = () => {
-		if (animationRef.current !== null) {
-			cancelAnimationFrame(animationRef.current)
-			animationRef.current = null
-		}
+  const stopAnimation = () => {
+    if (animationRef.current !== null) {
+      cancelAnimationFrame(animationRef.current)
+      animationRef.current = null
+    }
+    setIsAnimating(false)
+    onBusyChange(false)
+  }
 
-		setIsAnimating(false)
-	}
-	
-	// Create or update a marker for each drone
-	const updateDroneMarker = (
-		missionNumber: number,
-		coords: [number, number]
-	) => {
-		if (!map) return
+  const updateDroneMarker = (
+    missionNumber: number,
+    coords: [number, number]
+  ) => {
+    if (!map) return
 
+    if (!droneMarkersRef.current[missionNumber]) {
+      const el = document.createElement('div')
+      el.style.width = '32px'
+      el.style.height = '32px'
+      el.style.backgroundColor = MODEL_COLORS[model]
+      el.style.mask = "url('/sprites/drone.svg') center / contain no-repeat"
+      el.style.webkitMask = "url('/sprites/drone.svg') center / contain no-repeat"
 
-	// Create a drone sprite using the selected model's color
-	const el = document.createElement('div')
-	el.style.width = '32px'
-	el.style.height = '32px'
-	el.style.backgroundColor = MODEL_COLORS[model]
-	el.style.mask = "url('/sprites/drone.svg') center / contain no-repeat"
-	el.style.webkitMask = "url('/sprites/drone.svg') center / contain no-repeat"
+      const marker = new maplibregl.Marker({ element: el })
+      marker.setLngLat(coords).addTo(map)
+      droneMarkersRef.current[missionNumber] = marker
+    } else {
+      droneMarkersRef.current[missionNumber].setLngLat(coords)
+    }
+  }
 
-	const marker = new maplibregl.Marker({ element: el })
+  const clearDroneMarkers = () => {
+    Object.values(droneMarkersRef.current).forEach(marker => marker.remove())
+    droneMarkersRef.current = {}
+  }
 
-		if (!droneMarkersRef.current[missionNumber]) {
-
-				marker.setLngLat(coords).addTo(map)
-
-			droneMarkersRef.current[missionNumber] = marker
-		} else {
-			// Move the existing marker to its new position
-			droneMarkersRef.current[missionNumber].setLngLat(coords)
-		}
-	}
-
-	// Remove all drone markers from the map
-	const clearDroneMarkers = () => {
-		Object.values(droneMarkersRef.current).forEach(marker => marker.remove())
-		droneMarkersRef.current = {}
-	}
-
-	// Animate all 10 drones along their recorded flight paths
-const animateFleet = () => {
+  const animateFleet = () => {
     stopAnimation()
     clearDroneMarkers()
 
@@ -129,13 +127,14 @@ const animateFleet = () => {
 
     if (flights.length === 0) return
 
-    // Reset weather timeline to takeoff (t = 0h)
+    // Lock top bar, show saved mass-sim weather, and reset timeline to 0h
+    onUseMassWeather()
+    onBusyChange(true)
     lastWeatherHourRef.current = 0
     onTimeChange(0)
 
     const segmentDuration = speedMs
     const startTime = performance.now()
-
     setIsAnimating(true)
 
     const animate = (now: number) => {
@@ -164,7 +163,6 @@ const animateFleet = () => {
 
         if (step < lastIdx) {
           finished = false
-          // Read exact time from telemetry_log if available, otherwise interpolate
           const flightHour =
             flight.telemetryLog?.[index]?.time_hours ??
             ((index + fraction) / lastIdx) * flight.simTimeHours
@@ -174,7 +172,6 @@ const animateFleet = () => {
         }
       })
 
-      // Snap to 0.5h increments so we don't spam /api/weather at 60fps
       const snappedHour = Math.round(activeSimHour * 2) / 2
       if (!finished && snappedHour !== lastWeatherHourRef.current) {
         lastWeatherHourRef.current = snappedHour
@@ -191,24 +188,22 @@ const animateFleet = () => {
 
     animationRef.current = requestAnimationFrame(animate)
   }
-	
-  // Run the backend simulation ONLY when the button is clicked
-  async function runSimulation() {
-    if (running) return
 
-		// Stop existing animation and remove old drone markers
-		stopAnimation()
-		clearDroneMarkers()
+  async function runSimulation() {
+    if (running || isBusy) return
+
+    stopAnimation()
+    clearDroneMarkers()
 
     setRunning(true)
+    onBusyChange(true)
     setError('')
 
     try {
-      // Random seed generates new missions each time.
       const seed = Math.floor(Math.random() * 1000000000)
 
       const response = await fetch(
-        `http://localhost:8000/api/flight/mass?num_missions=10&seed=${seed}`,
+        `http://localhost:8000/api/flight/mass?num_missions=10&seed=${seed}&popup_storm=${popupStorm}`,
         { method: 'POST' }
       )
 
@@ -219,14 +214,17 @@ const animateFleet = () => {
       const data: { results: Mission[] } = await response.json()
       setMissions(data.results)
 
+      // Switch the map to the saved mass-sim weather snapshot
+      onUseMassWeather()
+      onTimeChange(0)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error')
     } finally {
       setRunning(false)
+      onBusyChange(false)
     }
   }
 
-  // Draw all 10 routes for the selected model using MapLibre
   useEffect(() => {
     if (!map) return
 
@@ -241,7 +239,6 @@ const animateFleet = () => {
 
         return [{
           type: 'Feature' as const,
-          // Color every route according to the selected model
           properties: { color: MODEL_COLORS[model] },
           geometry: {
             type: 'LineString' as const,
@@ -255,9 +252,9 @@ const animateFleet = () => {
         features,
       }
 
-      // Use a separate source to avoid interfering with FlightOverlay
       const source = map.getSource('mass-routes') as
-        maplibregl.GeoJSONSource | undefined
+        | maplibregl.GeoJSONSource
+        | undefined
 
       if (source) {
         source.setData(geojson)
@@ -292,22 +289,24 @@ const animateFleet = () => {
       map.off('load', drawRoutes)
     }
   }, [map, missions, model])
-	// Clean up mass simulation when switching modes.
-	useEffect(() => {
-		return () => {
-			stopAnimation()
-			clearDroneMarkers()
 
-			const source = map?.getSource('mass-routes') as
-				maplibregl.GeoJSONSource | undefined
+  // Clean up mass simulation when switching modes.
+  useEffect(() => {
+    return () => {
+      stopAnimation()
+      clearDroneMarkers()
 
-			source?.setData({
-				type: 'FeatureCollection',
-				features: []
-			})
-		}
-	}, [map])
-  // Calculate outcomes for the selected model
+      const source = map?.getSource('mass-routes') as
+        | maplibregl.GeoJSONSource
+        | undefined
+
+      source?.setData({
+        type: 'FeatureCollection',
+        features: [],
+      })
+    }
+  }, [map])
+
   const results = missions
     .map(m => m.models?.[model])
     .filter((d): d is DroneResult => d !== undefined)
@@ -333,38 +332,38 @@ const animateFleet = () => {
     }}>
       <h3>Mass Simulation</h3>
 
-      {/* Start 10 random missions across all seven models. */}
       <button
         onClick={runSimulation}
-        disabled={running || !map}
+        disabled={running || isBusy || !map}
       >
         {running ? 'Running 70 simulations...' : 'Run Simulation'}
       </button>
 
-      {/* Switch models without rerunning the simulation. */}
       <div style={{ marginTop: 12 }}>
         <label>AI Model: </label>
         <select
           value={model}
+          disabled={running}
           onChange={e => {
-						// Stop the previous animation and remove its markers
-						stopAnimation()
-						clearDroneMarkers()
-						setModel(e.target.value)
-				}}
+            stopAnimation()
+            clearDroneMarkers()
+            setModel(e.target.value)
+          }}
         >
           {Object.entries(MODELS).map(([key, label]) => (
             <option key={key} value={key}>{label}</option>
           ))}
         </select>
-        <label style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={popupStorm}
-              onChange={(e) => setPopupStorm(e.target.checked)}
-            />
-            Pop-up Storm
-          </label>
+
+        <label style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', marginTop: 6 }}>
+          <input
+            type="checkbox"
+            checked={popupStorm}
+            disabled={running}
+            onChange={(e) => setPopupStorm(e.target.checked)}
+          />
+          Pop-up Storm
+        </label>
       </div>
 
       {error && <p style={{ color: '#f87171' }}>{error}</p>}
@@ -374,15 +373,25 @@ const animateFleet = () => {
 					{/* Play or stop the fleet animation */}
 					<button
 						onClick={isAnimating ? stopAnimation : animateFleet}
+            disabled={running}
+            style={{ marginTop: 8 }}
 					>
 						{isAnimating ? 'Stop Animation' : 'Play Animation'}
 					</button>
+					<button onClick={() => setShowReport(true)}>
+						View Simulation Report
+					</button>
+					{showReport && (
+						<MassSimulationReport
+							missions={missions}
+							onBack={() => setShowReport(false)}
+						/>
+					)}
           <h4>Fleet Results</h4>
           <p>
             Arrived: {arrived} | Diverted: {diverted} | Crashed: {crashed}
           </p>
 
-          {/* Show all 10 mission outcomes. */}
           {missions.map((mission) => {
             const drone = mission.models?.[model]
 

@@ -9,6 +9,8 @@ interface FlightOverlayProps {
   weatherMode: 'simulated' | 'live'
   timeStepHours: number
   onTimeChange: (hours: number) => void
+  isBusy: boolean
+  onBusyChange: (busy: boolean) => void
 }
 
 const API_BASE = 'http://localhost:8000'
@@ -43,6 +45,8 @@ export function FlightOverlay({
   map,
   weatherMode,
   onTimeChange,
+  isBusy,
+  onBusyChange,
 }: FlightOverlayProps) {
   const [startCity, setStartCity] = useState('Miami')
   const [goalCity, setGoalCity] = useState('Jacksonville')
@@ -197,6 +201,11 @@ export function FlightOverlay({
 
     return true
   }
+
+  useEffect(() => {
+    onBusyChange(isLoading || isAnimating)
+    return () => onBusyChange(false)
+  }, [isLoading, isAnimating, onBusyChange])
 
   useEffect(() => {
     if (!map) return
@@ -454,7 +463,7 @@ export function FlightOverlay({
 
           <button
             onClick={handlePlanFlight}
-            disabled={isLoading}
+            disabled={isLoading || isBusy}
             style={{
               backgroundColor: '#2563eb',
               color: '#fff',

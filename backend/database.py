@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 from typing import Iterable
 
+from flight_analytics import dashboard_data
 from geo_utils import haversine_miles
 
 
@@ -54,6 +55,11 @@ class FlightHistoryDatabase:
                 CREATE INDEX IF NOT EXISTS flight_history_simulation
                     ON flight_history (simulation_id, id);
             """)
+            # Serialize migrations when multiple backend workers start together.
+            connection.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(flight_history)")}
+            if "telemetry_summary" not in columns:
+                connection.execute("ALTER TABLE flight_history ADD COLUMN telemetry_summary TEXT")
 
     def record(self, outcomes: Iterable[dict]) -> None:
         # Prepare all rows before taking the write lock.
@@ -67,15 +73,16 @@ class FlightHistoryDatabase:
                     weather_source, popup_storm_injected, origin, destination,
                     start_lon, start_lat, goal_lon, goal_lat, status, status_reason,
                     battery_percent, flight_hours, peak_danger, planned_distance_miles,
-                    flown_distance_miles, estimated_arrival_battery, reroute_count
+                    flown_distance_miles, estimated_arrival_battery, reroute_count, telemetry_summary
                 ) VALUES (
                     :fingerprint, :flight_id, :simulation_id, :mission_number, :model_type,
                     :weather_source, :popup_storm_injected, :origin, :destination,
                     :start_lon, :start_lat, :goal_lon, :goal_lat, :status, :status_reason,
                     :battery_percent, :flight_hours, :peak_danger, :planned_distance_miles,
-                    :flown_distance_miles, :estimated_arrival_battery, :reroute_count
-                ) ON CONFLICT (fingerprint) DO NOTHING
-            """, rows)
+                    :flown_distance_miles, :estimated_arrival_battery, :reroute_count, :telemetry_summary
+                ) ON CONFLICT (fingerprint) DO UPDATE SET telemetry_summary = excluded.telemetry_summary
+                WHERE flight_history.telemetry_summary IS NULL AND excluded.telemetry_summary IS NOT NULL
+            """, [{"telemetry_summary": None, **row} for row in rows])
 
     def list_flights(self, limit: int, before_id: int | None, simulation_id: str | None) -> dict:
         with closing(self._connect()) as connection:
@@ -91,6 +98,7 @@ class FlightHistoryDatabase:
         for row in rows[:limit]:
             flight = dict(row)
             del flight["fingerprint"]
+            del flight["telemetry_summary"]
             flight["popup_storm_injected"] = bool(flight["popup_storm_injected"])
             flights.append(flight)
         return {
@@ -115,6 +123,15 @@ class FlightHistoryDatabase:
                 WHERE (? IS NULL OR simulation_id = ?) GROUP BY status
             """, (simulation_id, simulation_id)).fetchall()
         return {**dict(totals), "outcomes": {row["status"]: row["total"] for row in outcomes}}
+
+    def dashboard(
+        self, view: str, sort: str, descending: bool, page: int, limit: int,
+        simulation_id: str | None, weights: tuple[float, float, float],
+    ) -> dict:
+        with closing(self._connect()) as connection, connection:
+            connection.create_function("haversine_miles", 4, haversine_miles, deterministic=True)
+            connection.execute("BEGIN")
+            return dashboard_data(connection, view, sort, descending, page, limit, simulation_id, weights)
 
 
 def flight_record(
@@ -160,6 +177,16 @@ def flight_record(
         "flown_distance_miles": round(sum(haversine_miles(*start, *end) for start, end in zip(trail, trail[1:])), 2),
         "estimated_arrival_battery": summary["estimated_arrival_battery"],
         "reroute_count": sum(step["action"] == "REROUTE_ASTAR" for step in telemetry),
+        "telemetry_summary": json.dumps({
+            "final_position": drone.get("position"),
+            "telemetry_steps": len(telemetry),
+            "peak_wind_mph": max((step["wind_speed_mph"] for step in telemetry if "wind_speed_mph" in step), default=None),
+            "peak_headwind_mph": max((step["headwind_mph"] for step in telemetry if "headwind_mph" in step), default=None),
+            "peak_rain_in_hr": max((step["rain_inches_per_hour"] for step in telemetry if "rain_inches_per_hour" in step), default=None),
+            "reroutes_requested": sum(
+                step.get("requested_action", step["action"]) == "REROUTE_ASTAR" for step in telemetry
+            ),
+        }),
     }
 
 

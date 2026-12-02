@@ -91,6 +91,7 @@ class FlightRunner:
         flight_id: str,
         weather_provider,
         popup_storm: bool = False,
+        preserve_popup_storms: bool = False,
     ) -> dict:
         """Runs Baseline, Physics Backup, Hybrid ML, and RL Q-Learning on the same flight."""
         model_names = (
@@ -109,6 +110,7 @@ class FlightRunner:
                 weather_provider=weather_provider,
                 model_type=name,
                 popup_storm=popup_storm,
+                preserve_popup_storms=preserve_popup_storms,
             )
             results[name] = sim["drone"]
 
@@ -124,6 +126,7 @@ class FlightRunner:
         weather_provider,
         model_type: str = "baseline",
         popup_storm: bool = False,
+        preserve_popup_storms: bool = False,
         max_steps: int = 500,
     ) -> dict:
         """Flies a Drone step-by-step, optionally adapting with ML or RL."""
@@ -134,15 +137,20 @@ class FlightRunner:
         waypoints = list(plan["route_geojson"]["geometry"]["coordinates"])
 
         # Spawn an unforecasted storm mid-route so adaptive models must react
-        if hasattr(weather_provider, "clear_popup_storms"):
-            weather_provider.clear_popup_storms()
-        storm_injected = popup_storm and hasattr(weather_provider, "add_popup_storm") and len(waypoints) > 6
-        if storm_injected:
-            mid_idx = int(len(waypoints) * 0.45)
-            mid_lon, mid_lat = waypoints[mid_idx]
-            est_hours = plan["route_geojson"]["properties"]["estimated_flight_hours"]
-            spawn_t = max(0.5, round(est_hours * 0.30, 1))
-            weather_provider.add_popup_storm(mid_lon, mid_lat, spawn_time_hours=spawn_t)
+        if preserve_popup_storms:
+            storm_injected = any(
+                storm.get("is_popup", False) for storm in getattr(weather_provider, "storms", [])
+            )
+        else:
+            if hasattr(weather_provider, "clear_popup_storms"):
+                weather_provider.clear_popup_storms()
+            storm_injected = popup_storm and hasattr(weather_provider, "add_popup_storm") and len(waypoints) > 6
+            if storm_injected:
+                mid_idx = int(len(waypoints) * 0.45)
+                mid_lon, mid_lat = waypoints[mid_idx]
+                est_hours = plan["route_geojson"]["properties"]["estimated_flight_hours"]
+                spawn_t = max(0.5, round(est_hours * 0.30, 1))
+                weather_provider.add_popup_storm(mid_lon, mid_lat, spawn_time_hours=spawn_t)
 
         goal = tuple(plan["goal"])
         drone = Drone(
@@ -155,7 +163,8 @@ class FlightRunner:
         policy = self.policies.get(model_type)
         waypoint_idx = 1
         diverting = False
-        reroute_cooldown = 0  # Avoid recalculating A* every single tick
+        reroute_cooldown = 0
+        reroutes_used = 0
 
         for _ in range(max_steps):
             if drone.status == "CRASHED":
@@ -173,7 +182,9 @@ class FlightRunner:
 
             requested_action = action
             action_reason = ""
-            if action == "REROUTE_ASTAR" and reroute_cooldown == 0:
+            if action == "REROUTE_ASTAR" and reroute_cooldown == 0 and reroutes_used < 10:
+                reroutes_used += 1
+                reroute_cooldown = 16
                 try:
                     reroute_weights = {"safe_eco": 3.2, "safe_fast": 3.2, "eco_fast": 0.8}
                     new_route = find_safest_route(
@@ -189,14 +200,13 @@ class FlightRunner:
                     )
                     waypoints = new_route["geometry"]["coordinates"]
                     waypoint_idx = 1
-                    reroute_cooldown = 8
                 except RuntimeError:
                     action = "CONSERVE_BATTERY"
                     action_reason = "No reroute found"
 
             elif action == "REROUTE_ASTAR":
                 action = "CONTINUE"
-                action_reason = "Reroute cooldown"
+                action_reason = "Reroute limit reached" if reroutes_used >= 10 else "Reroute cooldown"
 
             elif action == "DIVERT_HUB" and not diverting:
                 _, hub_coords = find_nearest_hub(drone.longitude, drone.latitude)
