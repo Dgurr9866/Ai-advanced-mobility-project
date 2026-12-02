@@ -212,6 +212,16 @@ export function FlightOverlay({
       stopAnimation()
       clearAllDroneMarkers()
       clearCheckpointMarkers()
+      // Clear old flight paths when switching modes.
+      const sourceIds = [
+        'planned-route',
+        ...ALL_MODELS.map((key) => `trail-${key}`)
+      ]
+
+      sourceIds.forEach((id) => {
+        const source = map.getSource(id) as maplibregl.GeoJSONSource | undefined
+        source?.setData(EMPTY_GEOJSON)
+      })
     }
   }, [map])
 
