@@ -58,16 +58,16 @@ export function MassSimulationOverlay({ map }: Props) {
 	const droneMarkersRef = useRef<Record<number, maplibregl.Marker>>({})
 	const [isAnimating, setIsAnimating] = useState(false)
 	const [speedMs, setSpeedMs] = useState(180)
-	// Stop the animation timer
+	// Stop the animation
 	const stopAnimation = () => {
 		if (animationRef.current !== null) {
-			window.clearInterval(animationRef.current)
+			cancelAnimationFrame(animationRef.current)
 			animationRef.current = null
 		}
 
 		setIsAnimating(false)
 	}
-
+	
 	// Create or update a marker for each drone
 	const updateDroneMarker = (
 		missionNumber: number,
@@ -115,32 +115,49 @@ export function MassSimulationOverlay({ map }: Props) {
 				number: mission.mission_number,
 				coordinates: mission.models?.[model]?.flown_trail_geojson.geometry.coordinates,
 			}))
-			.filter(flight => flight.coordinates && flight.coordinates.length > 0)
+			.filter(flight => flight.coordinates && flight.coordinates.length > 1)
 
 		if (flights.length === 0) return
 
-		let step = 0
+		const segmentDuration = speedMs
+		const startTime = performance.now()
+
 		setIsAnimating(true)
 
-		animationRef.current = window.setInterval(() => {
+		const animate = (now: number) => {
+			const progress = (now - startTime) / segmentDuration
+			const step = Math.floor(progress)
+			const fraction = progress - step
+
 			let finished = true
 
 			flights.forEach(flight => {
 				const coordinates = flight.coordinates!
-				const index = Math.min(step, coordinates.length - 1)
 
-				updateDroneMarker(
-					flight.number,
-					coordinates[index] as [number, number]
-				)
+				const index = Math.min(step, coordinates.length - 1)
+				const nextIndex = Math.min(index + 1, coordinates.length - 1)
+
+				const start = coordinates[index]
+				const end = coordinates[nextIndex]
+
+				// Interpolate between recorded positions
+				const longitude = start[0] + (end[0] - start[0]) * fraction
+				const latitude = start[1] + (end[1] - start[1]) * fraction
+
+				updateDroneMarker(flight.number, [longitude, latitude])
 
 				if (step < coordinates.length - 1) finished = false
 			})
 
-			if (finished) stopAnimation()
+			if (finished) {
+				stopAnimation()
+				return
+			}
 
-			step++
-		}, speedMs)
+			animationRef.current = requestAnimationFrame(animate)
+		}
+
+		animationRef.current = requestAnimationFrame(animate)
 	}
 	
   // Run the backend simulation ONLY when the button is clicked
