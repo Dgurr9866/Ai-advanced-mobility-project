@@ -371,7 +371,12 @@ function App() {
           ref={mapContainer}
           style={{ position: 'absolute', inset: 0 }}
         />
-
+        {/* Mass simulation controls and fleet routes */}
+        {simulationMode === 'mass' && (
+        <MassSimulationOverlay
+          map={mapReady}
+          onTimeChange={setTimeStepHours}
+        />)}
         {/* Render only the selected simulation mode */}
         {simulationMode === 'single' && (
           <FlightOverlay
@@ -381,10 +386,6 @@ function App() {
             onTimeChange={setTimeStepHours}
           />
         )}
-
-{simulationMode === 'mass' && (
-  <MassSimulationOverlay map={mapReady} />
-)}
         {/* Vertical Side Legend */}
         <div
           style={{
