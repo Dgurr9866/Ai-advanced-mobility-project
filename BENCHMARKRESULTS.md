@@ -190,12 +190,142 @@ using successfully arrived flights only.
 
 ### Overall Performance
 
+All six alternative models outperformed the baseline across
+the 840 evaluated flight simulations.
+
+Safe Fast achieved the highest overall score of 84.11/100,
+compared to the baseline score of 77.66/100.
+
+However, only 0.26 points separated the highest and lowest
+performing alternative models, making it difficult to
+establish a definitively superior strategy.
+
+The most significant performance improvements occurred
+when pop-up storms were enabled. Under these conditions,
+all six alternative models outperformed the baseline
+by more than 11 points.
+
+These results suggest that adaptive flight decision-making
+is particularly beneficial when unexpected weather hazards
+are introduced.
+
 ### Safety and Reliability
 
+All six alternative models achieved an overall crash-avoidance
+rate of 93.33%, compared to the baseline rate of 85.83%.
+
+Each alternative model experienced 8 crashes, while the
+baseline experienced 17, representing a 52.94% reduction
+in total crashes.
+
+Further examination revealed that all seven models crashed
+during the same eight mission scenarios:
+
+- 3 departure failures.
+- 5 in-flight crashes.
+- 6 scenarios with pop-up storms injected.
+- All 8 scenarios exceeded operational weather limits.
+
+The baseline crashed during nine additional missions that
+all six alternative models successfully completed or diverted from.
+
+When excluding departure failures, the alternative models
+experienced a 64.29% reduction in the number of in-flight
+crashes compared to the baseline.
+
+The identical crash-avoidance rates among alternative models
+may be attributed to shared operational constraints and
+particularly severe weather conditions. However, further
+testing is required to determine whether these shared
+failures could have been avoided.
+
+Despite identical crash rates, the alternative models
+demonstrated differences in arrival rates, diversion
+frequency, and peak danger exposure.
+
 ### Battery and Flight Efficiency
+Safe Eco demonstrated the strongest battery conservation,
+arriving with an average remaining battery of 69.75%,
+compared to 58.13% for the baseline.
+
+Safe Eco also consumed approximately 26.72% less battery
+per mile than the baseline. However, its average flight
+duration was 4.54 hours, compared to 3.73 hours for
+the baseline.
+
+RL Q-Learning achieved the shortest average flight duration
+of 3.69 hours while maintaining a higher average arrival
+battery than the baseline.
+
+Eco Fast demonstrated a balance between battery conservation
+and flight duration, arriving with an average remaining
+battery of 61.16% and an average flight duration of 3.94 hours.
+
+These results demonstrate the trade-offs between battery
+conservation, flight duration, and mission completion.
+
+Battery and flight duration statistics are calculated using
+successfully arrived flights only. Differences in which
+missions each model completed may influence these averages.
 
 ### Machine Learning Performance
 
+Hybrid ML achieved an overall score of 84.05/100,
+outperforming the baseline by 6.38 points.
+
+However, Hybrid ML and Physics Fallback produced identical
+recorded performance across all 120 mission scenarios.
+
+This suggests that the machine learning component may not
+have produced significantly different decisions from
+the physics-based approach under the tested conditions.
+
+Although Hybrid ML demonstrated improved performance
+over the baseline, the benchmark does not establish
+an independent performance benefit from machine learning.
+
+Further investigation is required to determine the
+contribution of the trained model, the frequency of
+physics-based fallback decisions, and whether additional
+training could improve performance.
+
 ### Reinforcement Learning Performance
 
+RL Q-Learning achieved an overall score of 83.85/100,
+outperforming the baseline by 6.19 points.
+
+Under storm-enabled conditions, RL Q-Learning outperformed
+the baseline by 11.42 points.
+
+RL Q-Learning achieved the same crash-avoidance rate as
+the other alternative models but performed more successful
+diversions, resulting in a slightly lower arrival rate.
+
+While reinforcement learning demonstrated improvements
+over the baseline, it did not outperform the other
+alternative decision-making strategies overall.
+
+Additional training, reward function adjustments, and
+more diverse training environments may improve its
+performance.
+
 ## Key Findings
+
+- All six alternative models outperformed the baseline.
+- Safe Fast achieved the highest overall weighted score.
+- Safe Eco demonstrated the strongest battery conservation.
+- RL Q-Learning performed the most successful diversions.
+- All alternative models reduced total crashes by 52.94%
+  compared to the baseline.
+- In-flight crashes decreased by 64.29% across all
+  alternative models.
+- All seven models crashed during the same eight
+  weather-related mission scenarios.
+- The greatest performance improvements occurred when
+  pop-up storms were enabled.
+- Hybrid ML and Physics Fallback produced identical
+  recorded performance.
+- Only 0.26 points separated the six alternative models
+  in the overall leaderboard.
+- No individual alternative model demonstrated a
+  definitive crash-avoidance advantage over another.
