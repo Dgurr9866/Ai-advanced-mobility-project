@@ -1,4 +1,4 @@
-
+import { MassSimulationReport } from './MassSimulationReport'
 import { useEffect, useRef, useState } from 'react'
 import * as maplibregl from 'maplibre-gl'
 
@@ -54,6 +54,8 @@ export function MassSimulationOverlay({ map, onTimeChange }: Props) {
   const [model, setModel] = useState('baseline')
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
+	// Controls whether the simulation report is visible.
+	const [showReport, setShowReport] = useState(false)
 
   const [popupStorm, setPopupStorm] = useState(true)
 	
@@ -377,6 +379,15 @@ const animateFleet = () => {
 					>
 						{isAnimating ? 'Stop Animation' : 'Play Animation'}
 					</button>
+					<button onClick={() => setShowReport(true)}>
+						View Simulation Report
+					</button>
+					{showReport && (
+						<MassSimulationReport
+							missions={missions}
+							onBack={() => setShowReport(false)}
+						/>
+					)}
           <h4>Fleet Results</h4>
           <p>
             Arrived: {arrived} | Diverted: {diverted} | Crashed: {crashed}
