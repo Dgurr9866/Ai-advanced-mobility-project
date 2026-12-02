@@ -28,6 +28,9 @@ function App() {
   const [mapReady, setMapReady] = useState<maplibregl.Map | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
 
+  // Controls which flight simulation mode is active.
+  const [simulationMode, setSimulationMode] = useState<'single' | 'mass'>('single')
+
   // Reference to the HTML element that will contain the map.
   const mapContainer = useRef<HTMLDivElement>(null)
 
@@ -245,7 +248,7 @@ function App() {
 
         const map = mapInstance.current
         if (!map) return
-
+ 
         const source = map.getSource('weather-grid') as
           | maplibregl.GeoJSONSource
           | undefined
@@ -307,6 +310,16 @@ function App() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100vw' }}>
       <div style={{ display: 'flex', gap: '16px', padding: '10px', backgroundColor: '#1e293b', color: '#fff' }}>
+        {/* Simulation mode selector */}
+        <select
+          value={simulationMode}
+          onChange={(event) =>
+            setSimulationMode(event.target.value as 'single' | 'mass')
+          }
+        >
+          <option value="single">Single Flight</option>
+          <option value="mass">Mass Simulation</option>
+        </select>
         <select
           value={weatherMode}
           onChange={(event) => {
@@ -361,16 +374,19 @@ function App() {
           style={{ position: 'absolute', inset: 0 }}
         />
 
-        {/*show minimal overlay*/}
-        <FlightOverlay
-          map={mapReady}
-          weatherMode={weatherMode}
-          timeStepHours={timeStepHours}
-          onTimeChange={setTimeStepHours}   // <-- ADD THIS LINE
-        />
-        {/* Mass simulation controls and fleet routes */}
-        < MassSimulationOverlay map={mapReady} />
+        {/* Render only the selected simulation mode */}
+        {simulationMode === 'single' && (
+          <FlightOverlay
+            map={mapReady}
+            weatherMode={weatherMode}
+            timeStepHours={timeStepHours}
+            onTimeChange={setTimeStepHours}
+          />
+        )}
 
+{simulationMode === 'mass' && (
+  <MassSimulationOverlay map={mapReady} />
+)}
         {/* Vertical Side Legend */}
         <div
           style={{
