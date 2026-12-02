@@ -22,7 +22,7 @@ sudo docker compose -f compose.yaml up
 ```
 *(Add `--build` if you want to force a fresh rebuild after editing code.)*
 
-Docker will automatically build the React frontend (served via Nginx) and start the FastAPI backend. Once setup finishes, the terminal will display the IP/URL where the app is running—open it in your browser to launch the dashboard.
+Docker will automatically build the React frontend (served via Nginx) and start the FastAPI backend. Once setup finishes, the ip will be localhost:3000 open it in your browser to launch the dashboard.
 
 ### 3. Quick Demo Walkthrough
 1. Select a Florida corridor (e.g., **Tallahassee → Orlando** or **Miami → Jacksonville**).
