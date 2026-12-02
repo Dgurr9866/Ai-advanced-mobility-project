@@ -31,6 +31,9 @@ Docker will automatically build the React frontend (served via Nginx) and start 
 4. Click **Race All** to watch all 7 models react in real time as the pop-up storm forms.
 5. Click **View AI Decision Report** to inspect the task winners, performance table, and decision logs.
 
+### 4. GCP Access
+- If the vm is running you will be able to access it using this link [Flight Sim](https://35.229.44.56/)
+
 ---
 
 ## The Problem & Why AI Is Essential
