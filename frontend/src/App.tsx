@@ -367,7 +367,10 @@ function App() {
           onTimeChange={setTimeStepHours}   // <-- ADD THIS LINE
         />
         {/* Mass simulation controls and fleet routes */}
-        < MassSimulationOverlay map={mapReady} />
+        <MassSimulationOverlay
+          map={mapReady}
+          onTimeChange={setTimeStepHours}
+        />
 
         {/* Vertical Side Legend */}
         <div
